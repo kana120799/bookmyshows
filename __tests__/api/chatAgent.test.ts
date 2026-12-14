@@ -7,6 +7,14 @@ jest.mock("@/auth", () => ({
   auth: jest.fn(),
 }));
 
+jest.mock("@/lib/prisma", () => ({
+  prisma: {
+    showSeat: { findMany: jest.fn() },
+    movie: { findMany: jest.fn() },
+    $queryRaw: jest.fn(),
+  },
+}));
+
 jest.mock("@/lib/redis/rateLimit", () => ({
   checkChatRateLimit: jest.fn(),
 }));

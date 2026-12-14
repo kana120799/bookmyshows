@@ -114,7 +114,7 @@ model Movie {
   genre        String[]  
   rating       Float?    @default(0.0)
   shows        Show[]
- 
+  embedding    MovieEmbedding?
 }
 
 model Show {
@@ -227,4 +227,23 @@ model OutboxEvent {
 
   @@index([status, createdAt])
   @@index([aggregateId])
+}
+
+model MovieEmbedding {
+  id        String                     @id @default(uuid())
+  movieId   String                     @unique
+  movie     Movie                      @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  content   String
+  embedding Unsupported("vector(768)")
+  updatedAt DateTime                   @updatedAt
+}
+
+model KnowledgeDocument {
+  id        String                     @id @default(uuid())
+  slug      String                     @unique
+  title     String
+  category  String
+  content   String
+  embedding Unsupported("vector(768)")
+  updatedAt DateTime                   @updatedAt
 }

@@ -54,6 +54,10 @@ const SeatsSelection = ({
   const [seats, setSeats] = useState<ShowSeat[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
+  const [advisorCount, setAdvisorCount] = useState<number>(2);
+  const [advisorTier, setAdvisorTier] = useState<string>("");
+  const [advising, setAdvising] = useState<boolean>(false);
+  const [advisorNote, setAdvisorNote] = useState<string | null>(null);
 
   const fetchSeats = async () => {
     try {
@@ -150,6 +154,34 @@ const SeatsSelection = ({
     }
   }
 
+  const handleSuggestSeats = async () => {
+    if (!showId || advising) return;
+    setAdvising(true);
+    setAdvisorNote(null);
+    try {
+      const res = await fetch(`/api/seats/${showId}/advise`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          count: advisorCount,
+          preferredTier: advisorTier || undefined,
+          preferCenter: true,
+        }),
+      });
+      const data = await res.json();
+      if (data?.recommendation?.seatIds?.length) {
+        setSelectedSeats(data.recommendation.seatIds);
+      }
+      if (data?.explanation) {
+        setAdvisorNote(data.explanation);
+      }
+    } catch {
+      setAdvisorNote("Could not generate a seat suggestion right now.");
+    } finally {
+      setAdvising(false);
+    }
+  };
+
   if (loading) {
     return <Loader />;
   }
@@ -181,6 +213,47 @@ const SeatsSelection = ({
         </svg>
       </div>
       <div className="max-w-6xl mx-auto">
+        {/* Smart Seat Advisor */}
+        <div className="mb-8 bg-white text-gray-900 p-4 rounded-xl shadow flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-semibold text-indigo-700">
+              Smart Seat Advisor
+            </span>
+            <select
+              value={advisorCount}
+              onChange={(e) => setAdvisorCount(Number(e.target.value))}
+              className="border border-gray-300 rounded-lg px-2 py-1 text-sm"
+            >
+              <option value={1}>1 Seat</option>
+              <option value={2}>2 Seats</option>
+              <option value={3}>3 Seats</option>
+            </select>
+            <select
+              value={advisorTier}
+              onChange={(e) => setAdvisorTier(e.target.value)}
+              className="border border-gray-300 rounded-lg px-2 py-1 text-sm"
+            >
+              <option value="">Best View (Any Tier)</option>
+              <option value="VIP">VIP</option>
+              <option value="PREMIUM">Premium</option>
+              <option value="REGULAR">Regular</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={handleSuggestSeats}
+            disabled={advising}
+            className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-400 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          >
+            {advising ? "Finding best seats..." : "Suggest Best Seats"}
+          </button>
+          {advisorNote && (
+            <p className="w-full text-sm text-gray-700 bg-indigo-50 px-3 py-2 rounded-lg">
+              {advisorNote}
+            </p>
+          )}
+        </div>
+
         {/* Screen */}
         <div className="w-full mb-20 relative">
           <div className="h-10 bg-gray-600 rounded-t-xl shadow-lg  " />

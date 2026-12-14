@@ -4,6 +4,7 @@ import { recoverExpiredTempBookings } from "@/lib/queues/recovery";
 import { startSeatExpiryWorker } from "./seatExpiryWorker";
 import { startNotificationWorker } from "./notificationWorker";
 import { startOutboxRelayWorker } from "./outboxRelayWorker";
+import { startAiIndexingWorker } from "./aiIndexingWorker";
 
 async function main() {
   await recoverExpiredTempBookings().catch((error) => {
@@ -13,9 +14,15 @@ async function main() {
   const seatExpiryWorker = startSeatExpiryWorker();
   const notificationWorker = startNotificationWorker();
   const outboxRelayWorker = await startOutboxRelayWorker();
+  const aiIndexingWorker = startAiIndexingWorker();
 
   logger.info("BullMQ workers started", {
-    queues: ["seat-expiry", "ticket-notifications", "outbox-relay"],
+    queues: [
+      "seat-expiry",
+      "ticket-notifications",
+      "outbox-relay",
+      "ai-indexing",
+    ],
   });
 
   const shutdown = async (signal: string) => {
@@ -24,6 +31,7 @@ async function main() {
       seatExpiryWorker.close(),
       notificationWorker.close(),
       outboxRelayWorker.close(),
+      aiIndexingWorker.close(),
     ]);
     process.exit(0);
   };

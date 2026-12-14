@@ -39,6 +39,7 @@ const TOOL_STATUS_LABELS: Record<string, string> = {
   search_cinemas: "Looking up cinemas...",
   get_my_bookings: "Fetching your bookings...",
   search_policies: "Checking booking policies...",
+  recommend_best_seats: "Finding the best available seats...",
 };
 
 function getModel() {

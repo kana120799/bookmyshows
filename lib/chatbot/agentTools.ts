@@ -7,6 +7,8 @@ import {
   findShows,
 } from "./tools";
 import { searchKnowledgeBase } from "./rag";
+import { hybridMovieSearch } from "@/lib/ai/vectorStore";
+import { adviseShowSeats } from "@/lib/ai/seatAdvisor";
 import { llmToolCallsCounter } from "@/lib/metrics";
 import { logger } from "@/lib/observability/logger";
 
@@ -28,15 +30,31 @@ async function runInstrumented<T>(
 export function createAgentTools(userId?: string): StructuredToolInterface[] {
   const searchMoviesTool = tool(
     async (input) =>
-      runInstrumented("search_movies", () => findMovies(input)),
+      runInstrumented("search_movies", async () => {
+        if (input.semanticQuery) {
+          const hybrid = await hybridMovieSearch({
+            query: input.semanticQuery,
+            genre: input.genre,
+            language: input.language,
+            minRating: input.minRating,
+            city: input.city,
+          });
+          if (hybrid.results.length > 0) {
+            return JSON.stringify(hybrid, null, 2);
+          }
+        }
+        return findMovies(input);
+      }),
     {
       name: "search_movies",
       description:
-        "Search available movies by title, genre, language, minimum rating, or actor.",
+        "Search movies by exact title/filters OR by mood, plot, or vibe using semanticQuery (hybrid pgvector + SQL search).",
       schema: z.object({
+        semanticQuery: z.string().trim().optional(),
         title: z.string().trim().optional(),
         genre: z.string().trim().optional(),
         language: z.string().trim().optional(),
+        city: z.string().trim().optional(),
         minRating: z.number().min(0).max(10).optional(),
         actor: z.string().trim().optional(),
       }),
@@ -107,11 +125,31 @@ export function createAgentTools(userId?: string): StructuredToolInterface[] {
     }
   );
 
+  const recommendSeatsTool = tool(
+    async ({ showId, ...prefs }) =>
+      runInstrumented("recommend_best_seats", async () => {
+        const res = await adviseShowSeats(showId, prefs);
+        return JSON.stringify(res, null, 2);
+      }),
+    {
+      name: "recommend_best_seats",
+      description:
+        "Recommend the best available contiguous seats for a specific showId based on ticket count (1-3), optional max budget per seat, and tier preference.",
+      schema: z.object({
+        showId: z.string().trim().min(1),
+        count: z.number().int().min(1).max(3).default(2),
+        maxBudgetPerSeat: z.number().positive().optional(),
+        preferredTier: z.enum(["REGULAR", "PREMIUM", "VIP"]).optional(),
+      }),
+    }
+  );
+
   return [
     searchMoviesTool,
     searchShowtimesTool,
     searchCinemasTool,
     getMyBookingsTool,
     searchPoliciesTool,
+    recommendSeatsTool,
   ];
 }

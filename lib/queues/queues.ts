@@ -4,6 +4,12 @@ import { createRedisConnection } from "@/utils/redisClient";
 export const SEAT_EXPIRY_QUEUE = "seat-expiry";
 export const NOTIFICATION_QUEUE = "ticket-notifications";
 export const OUTBOX_RELAY_QUEUE = "outbox-relay";
+export const AI_INDEXING_QUEUE = "ai-indexing";
+
+export interface AiIndexingJobData {
+  kind: "movie" | "bulk-sync";
+  movieId?: string;
+}
 
 export interface SeatExpiryJobData {
   tempBookingId: string;
@@ -27,6 +33,7 @@ const globalForQueues = globalThis as unknown as {
   seatExpiryQueue?: Queue<SeatExpiryJobData>;
   notificationQueue?: Queue<TicketConfirmationJobData | ShowUpdatedJobData>;
   outboxRelayQueue?: Queue;
+  aiIndexingQueue?: Queue<AiIndexingJobData>;
 };
 
 export function getSeatExpiryQueue(): Queue<SeatExpiryJobData> {
@@ -76,6 +83,40 @@ export function getOutboxRelayQueue(): Queue {
     });
   }
   return globalForQueues.outboxRelayQueue;
+}
+
+export function getAiIndexingQueue(): Queue<AiIndexingJobData> {
+  if (!globalForQueues.aiIndexingQueue) {
+    globalForQueues.aiIndexingQueue = new Queue<AiIndexingJobData>(
+      AI_INDEXING_QUEUE,
+      {
+        connection: createRedisConnection({ forBullMQ: true }),
+        defaultJobOptions: {
+          attempts: 3,
+          backoff: { type: "exponential", delay: 5000 },
+          removeOnComplete: 100,
+          removeOnFail: 100,
+        },
+      }
+    );
+  }
+  return globalForQueues.aiIndexingQueue;
+}
+
+export async function enqueueMovieIndexing(movieId: string): Promise<void> {
+  await getAiIndexingQueue().add(
+    "index-movie",
+    { kind: "movie", movieId },
+    { jobId: `index-movie-${movieId}` }
+  );
+}
+
+export async function enqueueBulkAiSync(): Promise<void> {
+  await getAiIndexingQueue().add(
+    "bulk-sync",
+    { kind: "bulk-sync" },
+    { jobId: `bulk-sync-${Date.now()}` }
+  );
 }
 
 export async function enqueueSeatExpiry(
