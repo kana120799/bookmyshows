@@ -1,9 +1,8 @@
 
 import { useState, useEffect } from "react";
-import { CheckCircle, XCircle, AlertTriangle } from "lucide-react";
+import { CheckCircle, XCircle } from "lucide-react";
 import axios from "axios";
 import { toast } from "sonner";
-import Loader from "../Loader";
 import { useRouter } from "next/navigation";
 
 interface Booking {
@@ -61,9 +60,12 @@ export function MyBookingTable({
         setFilteredBookings(prev => prev.map(b => b.id === bookingId ? { ...b, status: "CANCELED" } : b));
         router.refresh();
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Cancellation failed:", error);
-      toast.error(error.response?.data?.error || "Failed to cancel booking");
+      const errMsg = axios.isAxiosError(error)
+        ? error.response?.data?.error
+        : undefined;
+      toast.error(errMsg || "Failed to cancel booking");
     } finally {
       setProcessingId(null);
     }
@@ -83,162 +85,151 @@ export function MyBookingTable({
   };
 
   return (
-    <div className="w-full mt-5 p-4 bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl shadow-lg">
-      <h2 className="text-3xl font-extrabold mb-8 text-gray-800 tracking-tight">
-        My Bookings
-      </h2>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="bg-gray-200 text-gray-600">
-              <th className="py-4 px-6 text-left text-xl font-semibold rounded-tl-lg">
-                Booking ID
-              </th>
-              <th className="py-4 px-6 text-left text-xl font-semibold">
-                Show Time
-              </th>
-              <th className="py-4 px-6 text-left text-xl font-semibold">
-                Cinema Hall
-              </th>
-              <th className="py-4 px-6 text-left text-xl font-semibold">
-                Seats
-              </th>
-              <th className="py-4 px-6 text-left text-xl font-semibold">
-                Total Amount
-              </th>
-              <th className="py-4 px-6 text-left text-xl font-semibold">
-                Status
-              </th>
-              <th className="py-4 px-6 text-left text-xl font-semibold rounded-tr-lg">
-                Action
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {currentBookings.length > 0 ? (
-              currentBookings.map((booking) => (
-                <tr
-                  key={booking.id}
-                  className="border-b border-gray-200 hover:bg-gray-50 transition-colors duration-200"
-                >
-                  <td className="py-4 px-6 text-gray-700 font-medium text-lg">
-                    {booking.id.slice(0, 8)}...
-                  </td>
-                  <td className="py-4 px-6 text-gray-700 text-lg">
-                    {new Date(booking.show.startTime).toLocaleString()}
-                  </td>
-                  <td className="py-4 px-6 text-gray-700 text-lg">
-                    {booking.show.cinemaHall.name}
-                  </td>
-                  <td className="py-4 px-6 text-gray-700 text-lg">
-                    {booking.seats
-                      .map((seat) => seat.showSeat.column)
-                      .join(", ")}
-                  </td>
-                  <td className="py-4 px-6 text-gray-700 font-medium text-lg">
-                    ₹{booking.payment?.amount?.toFixed(2) || "N/A"}
-                  </td>
-                  <td className="py-4 px-6 text-lg">
-                    <span
-                      className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium
-                        ${booking.status === "CONFIRMED"
-                          ? "bg-green-100 text-green-800"
-                          : "bg-red-100 text-red-800"
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6">
+        <h2 className="text-2xl font-bold mb-6 text-slate-900 dark:text-white tracking-tight">
+          My Bookings
+        </h2>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                <th className="py-3 px-4 text-left font-semibold rounded-tl-lg">
+                  Booking ID
+                </th>
+                <th className="py-3 px-4 text-left font-semibold">Show Time</th>
+                <th className="py-3 px-4 text-left font-semibold">
+                  Cinema Hall
+                </th>
+                <th className="py-3 px-4 text-left font-semibold">Seats</th>
+                <th className="py-3 px-4 text-left font-semibold">
+                  Total Amount
+                </th>
+                <th className="py-3 px-4 text-left font-semibold">Status</th>
+                <th className="py-3 px-4 text-left font-semibold rounded-tr-lg">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {currentBookings.length > 0 ? (
+                currentBookings.map((booking) => (
+                  <tr
+                    key={booking.id}
+                    className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                  >
+                    <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300 font-mono text-xs">
+                      {booking.id.slice(0, 8)}...
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
+                      {new Date(booking.show.startTime).toLocaleString()}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
+                      {booking.show.cinemaHall.name}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
+                      {booking.seats
+                        .map((seat) => seat.showSeat.column)
+                        .join(", ")}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-900 dark:text-white font-medium">
+                      Rs. {booking.payment?.amount?.toFixed(2) || "N/A"}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                          booking.status === "CONFIRMED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-rose-100 text-rose-800"
                         }`}
-                    >
+                      >
+                        {booking.status === "CONFIRMED" && (
+                          <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                        )}
+                        {booking.status === "CANCELED" && (
+                          <XCircle className="w-3.5 h-3.5 mr-1" />
+                        )}
+                        {booking.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4">
                       {booking.status === "CONFIRMED" && (
-                        <CheckCircle className="w-4 h-4 mr-1" />
+                        <button
+                          onClick={() => handleCancelBooking(booking.id)}
+                          disabled={processingId === booking.id}
+                          className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:bg-slate-400"
+                        >
+                          {processingId === booking.id
+                            ? "Processing..."
+                            : "Cancel"}
+                        </button>
                       )}
                       {booking.status === "CANCELED" && (
-                        <XCircle className="w-4 h-4 mr-1" />
+                        <span className="text-slate-500 text-xs">Refunded</span>
                       )}
-                      {booking.status}
-                    </span>
-                  </td>
-                  <td className="py-4 px-6 text-lg">
-                    {booking.status === "CONFIRMED" && (
-                      <button
-                        onClick={() => handleCancelBooking(booking.id)}
-                        disabled={processingId === booking.id}
-                        className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm transition-colors disabled:bg-gray-400"
-                      >
-                        {processingId === booking.id ? "Processing..." : "Cancel"}
-                      </button>
-                    )}
-                    {booking.status === "CANCELED" && (
-                      <span className="text-gray-500 text-sm">Refunded</span>
-                    )}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="py-12 text-center text-slate-500 font-medium"
+                  >
+                    No confirmed or canceled bookings found
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="py-12 text-center text-gray-500 font-medium"
-                >
-                  No confirmed or canceled bookings found
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination Controls */}
-      {filteredBookings.length > 0 && (
-        <div className="px-6 py-4 flex items-center justify-between border-t border-gray-200">
-          <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
-            <div>
-              <p className="text-lg text-gray-700">
-                Showing{" "}
-                <span className="font-medium">{indexOfFirstItem + 1}</span> to{" "}
-                <span className="font-medium">
-                  {Math.min(indexOfLastItem, filteredBookings.length)}
-                </span>{" "}
-                of{" "}
-                <span className="font-medium">{filteredBookings.length}</span>{" "}
-                results
-              </p>
-            </div>
-            <div>
-              <nav
-                className="relative z-0 inline-flex rounded-md shadow-sm -space-x-px"
-                aria-label="Pagination"
-              >
-                <button
-                  onClick={() => handlePageChange(currentPage - 1)}
-                  disabled={currentPage === 1}
-                  className="relative inline-flex items-center px-2 py-2 rounded-l-md border border-gray-300 bg-white text-lg font-medium text-gray-500 hover:bg-gray-50 disabled:bg-gray-100"
-                >
-                  Previous
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(
-                  (page) => (
-                    <button
-                      key={page}
-                      onClick={() => handlePageChange(page)}
-                      className={`relative inline-flex items-center px-4 py-2 border border-gray-300 text-lg font-medium ${currentPage === page
-                          ? "z-10 bg-indigo-50 border-indigo-500 text-indigo-600"
-                          : "bg-white text-gray-500 hover:bg-gray-50"
-                        }`}
-                    >
-                      {page}
-                    </button>
-                  )
-                )}
-                <button
-                  onClick={() => handlePageChange(currentPage + 1)}
-                  disabled={currentPage === totalPages}
-                  className="relative inline-flex items-center px-2 py-2 rounded-r-md border border-gray-300 bg-white text-lg font-medium text-gray-500 hover:bg-gray-50 disabled:bg-gray-100"
-                >
-                  Next
-                </button>
-              </nav>
-            </div>
-          </div>
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
+
+        {filteredBookings.length > 0 && (
+          <div className="pt-4 mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 text-sm">
+            <p className="text-slate-600 dark:text-slate-400">
+              Showing{" "}
+              <span className="font-medium">{indexOfFirstItem + 1}</span> to{" "}
+              <span className="font-medium">
+                {Math.min(indexOfLastItem, filteredBookings.length)}
+              </span>{" "}
+              of{" "}
+              <span className="font-medium">{filteredBookings.length}</span>{" "}
+              results
+            </p>
+            <nav className="inline-flex rounded-lg shadow-sm -space-x-px">
+              <button
+                onClick={() => handlePageChange(currentPage - 1)}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-l-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Previous
+              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                (page) => (
+                  <button
+                    key={page}
+                    onClick={() => handlePageChange(page)}
+                    className={`px-3 py-1.5 border border-slate-200 dark:border-slate-700 ${
+                      currentPage === page
+                        ? "bg-indigo-50 border-indigo-500 text-indigo-600 font-semibold"
+                        : "bg-white dark:bg-slate-900 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {page}
+                  </button>
+                )
+              )}
+              <button
+                onClick={() => handlePageChange(currentPage + 1)}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-r-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Next
+              </button>
+            </nav>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

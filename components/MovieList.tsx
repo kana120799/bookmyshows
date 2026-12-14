@@ -1,8 +1,9 @@
 "use client";
+
 import { MovieType } from "@/types/movieType";
 import React, { useEffect, useState, useCallback } from "react";
 import MovieCard from "./MovieCard";
-import { Film, Filter, X } from "lucide-react";
+import { Film, Sparkles, X } from "lucide-react";
 import { RootState } from "@/GlobalState/store";
 import { useDispatch, useSelector } from "react-redux";
 import { setMovieSearch } from "@/GlobalState/slices/searchMovieSlice";
@@ -22,30 +23,50 @@ function MovieList() {
   const [error, setError] = useState<string | null>(null);
   const [selectedGenre, setSelectedGenre] = useState<string>("");
   const [selectedLanguage, setSelectedLanguage] = useState<string>("");
-  const { selectedCity } = useSelector((state: RootState) => state?.city);
-  const movieSearch = useSelector((state: RootState) => state.search);
+  const [semanticPrompt, setSemanticPrompt] = useState<string>("");
+  const [activeSemantic, setActiveSemantic] = useState<string>("");
+  const [searchStrategy, setSearchStrategy] = useState<string | null>(null);
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [activeCategory, setActiveCategory] = useState("nowShowing");
+  const { selectedCity } = useSelector((state: RootState) => state.city);
+  const movieSearch = useSelector((state: RootState) => state.search);
 
   const genreOptions = [
     "All Genres",
+    "Action",
     "Comedy",
     "Crime",
     "Drama",
     "Romance",
-    "History",
-    "Biography",
-    "War",
+    "Sci-Fi",
+    "Thriller",
   ];
 
-  const moviesPerPage = 6;
+  const moviesPerPage = 8;
 
   const fetchMovies = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
 
+      if (activeSemantic) {
+        const params = new URLSearchParams({
+          q: activeSemantic,
+          ...(selectedGenre ? { genre: selectedGenre } : {}),
+          ...(selectedLanguage ? { language: selectedLanguage } : {}),
+          limit: "12",
+        });
+        const response = await fetch(`/api/movie/search?${params.toString()}`);
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        const json = await response.json();
+        setList(json.results ?? []);
+        setSearchStrategy(json.strategy ?? "lexical");
+        setHasMore(false);
+        return;
+      }
+
+      setSearchStrategy(null);
       const queryParams = new URLSearchParams({
         page: page.toString(),
         limit: moviesPerPage.toString(),
@@ -54,28 +75,22 @@ function MovieList() {
         search: movieSearch,
       }).toString();
 
-      const response = await fetch(`/api/movie?${queryParams}`, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
-
+      const response = await fetch(`/api/movie?${queryParams}`);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
 
       const responseData: MovieResponse = await response.json();
-      const { data, hasMore } = responseData;
+      const { data, hasMore: more } = responseData;
       setList((prev) => (page === 1 ? data : [...prev, ...data]));
-      setHasMore(hasMore);
-    } catch (error) {
-      console.error("Failed to fetch movies:", error);
+      setHasMore(more);
+    } catch (err) {
+      console.error("Failed to fetch movies:", err);
       setError("Failed to fetch movies. Please try again later.");
     } finally {
       setLoading(false);
     }
-  }, [page, selectedGenre, selectedLanguage, movieSearch]);
+  }, [page, selectedGenre, selectedLanguage, movieSearch, activeSemantic]);
 
   useEffect(() => {
     fetchMovies();
@@ -84,169 +99,159 @@ function MovieList() {
   useEffect(() => {
     setList([]);
     setPage(1);
-  }, [selectedCity, selectedGenre, selectedLanguage, movieSearch]);
+  }, [selectedCity, selectedGenre, selectedLanguage, movieSearch, activeSemantic]);
 
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrollPosition =
-        window.innerHeight + document.documentElement.scrollTop;
-      const triggerPoint = document.documentElement.offsetHeight - 100;
-      if (scrollPosition >= triggerPoint && !loading && hasMore) {
-        setPage((prev) => prev + 1);
-      }
-    };
-
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [loading, hasMore]);
+  const handleSemanticSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setActiveSemantic(semanticPrompt.trim());
+  };
 
   const resetFilters = () => {
-    if (selectedGenre !== "" || selectedLanguage !== "" || movieSearch !== "") {
-      dispatch(setMovieSearch(""));
-      setSelectedGenre("");
-      setSelectedLanguage("");
-      setPage(1);
-      setList([]);
-    }
+    dispatch(setMovieSearch(""));
+    setSelectedGenre("");
+    setSelectedLanguage("");
+    setSemanticPrompt("");
+    setActiveSemantic("");
+    setSearchStrategy(null);
+    setPage(1);
+    setList([]);
   };
 
   const initialLoading = loading && page === 1;
   const isFiltersActive =
-    selectedGenre !== "" || selectedLanguage !== "" || movieSearch !== "";
+    selectedGenre !== "" ||
+    selectedLanguage !== "" ||
+    movieSearch !== "" ||
+    activeSemantic !== "";
 
   return (
-    <section className="bg-gray-50/50 dark:bg-gray-950 min-h-screen py-10 w-full transition-colors duration-300">
-      <div className="w-full pl-6 md:pl-24 xl:pl-0 mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8">
-
-        {/* Header Section */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-10 border-b border-gray-200 dark:border-gray-800 pb-6">
-          <div className="flex items-center space-x-3">
-            <div className="p-2 bg-pink-100 dark:bg-pink-900/20 rounded-lg">
-              <Film className="h-6 w-6 text-pink-600 dark:text-pink-500" />
-            </div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">
-              Now Showing
-            </h1>
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-[#F84464]/10 rounded-lg">
+            <Film className="h-5 w-5 text-[#F84464]" />
           </div>
-
-          {/* Filters */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center items-stretch gap-3 w-full sm:w-auto">
-              {/* Genre Select */}
-              <div className="relative group">
-                <select
-                  className="block w-full sm:w-40 pl-3 pr-8 py-2.5 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-pink-500/20 focus:border-pink-500 transition-all outline-none appearance-none cursor-pointer text-gray-700 dark:text-gray-200 font-medium shadow-sm hover:border-gray-300 dark:hover:border-gray-700"
-                  value={selectedGenre}
-                  onChange={(e) => setSelectedGenre(e.target.value)}
-                >
-                  {genreOptions?.map((genre) => (
-                    <option
-                      key={genre}
-                      value={genre === "All Genres" ? "" : genre}
-                      className="dark:bg-gray-900"
-                    >
-                      {genre}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none text-gray-400">
-                  <Filter className="h-3.5 w-3.5" />
-                </div>
-              </div>
-
-              {/* Language Select */}
-              <div className="relative group">
-                <select
-                  className="block w-full sm:w-40 pl-3 pr-8 py-2.5 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-pink-500/20 focus:border-pink-500 transition-all outline-none appearance-none cursor-pointer text-gray-700 dark:text-gray-200 font-medium shadow-sm hover:border-gray-300 dark:hover:border-gray-700"
-                  value={selectedLanguage}
-                  onChange={(e) => setSelectedLanguage(e.target.value)}
-                >
-                  <option value="" className="dark:bg-gray-900">All Languages</option>
-                  <option value="Hindi" className="dark:bg-gray-900">Hindi</option>
-                  <option value="English" className="dark:bg-gray-900">English</option>
-                  <option value="Telugu" className="dark:bg-gray-900">Telugu</option>
-                </select>
-                <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none text-gray-400">
-                  <Filter className="h-3.5 w-3.5" />
-                </div>
-              </div>
-
-              {/* Reset Button */}
-              <button
-                onClick={resetFilters}
-                disabled={!isFiltersActive}
-                className={`flex items-center justify-center px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${isFiltersActive
-                    ? "bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-gray-100 shadow-md transform hover:-translate-y-0.5"
-                    : "bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 cursor-not-allowed"
-                  }`}
-                aria-label="Reset filters"
-              >
-                <X className={`h-4 w-4 ${isFiltersActive ? "mr-2" : ""}`} />
-                {isFiltersActive && "Reset"}
-              </button>
-            </div>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              Explore Movies
+            </h2>
+            {searchStrategy && (
+              <p className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
+                AI Search ({searchStrategy}) for &ldquo;{activeSemantic}&rdquo;
+              </p>
+            )}
           </div>
         </div>
 
-        {/* Content Section */}
-        {initialLoading ? (
-          <MovieGridSkeleton count={8} />
-        ) : error ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center animate-in fade-in zoom-in duration-500">
-            <div className="bg-red-50 dark:bg-red-900/20 p-4 rounded-full mb-4">
-              <Film className="h-10 w-10 text-red-500 dark:text-red-400" />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <form onSubmit={handleSemanticSubmit} className="flex items-center gap-1.5">
+            <div className="relative">
+              <Sparkles className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-indigo-500" />
+              <input
+                type="text"
+                value={semanticPrompt}
+                onChange={(e) => setSemanticPrompt(e.target.value)}
+                placeholder="AI mood search (e.g. mind-bending sci-fi)"
+                className="pl-8 pr-3 py-2 w-60 sm:w-64 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
             </div>
-            <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">Failed to load movies</h3>
-            <p className="text-gray-500 dark:text-gray-400 max-w-sm mx-auto mb-6">{error}</p>
-            <button onClick={() => window.location.reload()} className="px-6 py-2 bg-pink-600 hover:bg-pink-700 text-white rounded-full font-medium transition-colors">
-              Try Again
+            <button
+              type="submit"
+              className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors"
+            >
+              Ask AI
             </button>
-          </div>
-        ) : list?.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-6 gap-y-10">
+          </form>
+
+          <select
+            className="px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F84464]"
+            value={selectedGenre}
+            onChange={(e) => setSelectedGenre(e.target.value)}
+          >
+            {genreOptions.map((genre) => (
+              <option key={genre} value={genre === "All Genres" ? "" : genre}>
+                {genre}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F84464]"
+            value={selectedLanguage}
+            onChange={(e) => setSelectedLanguage(e.target.value)}
+          >
+            <option value="">All Languages</option>
+            <option value="Hindi">Hindi</option>
+            <option value="English">English</option>
+            <option value="Telugu">Telugu</option>
+          </select>
+
+          {isFiltersActive && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-medium bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition-opacity"
+            >
+              <X className="h-3.5 w-3.5" />
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      {initialLoading ? (
+        <MovieGridSkeleton count={8} />
+      ) : error ? (
+        <div className="flex flex-col items-center justify-center py-16 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+          <p className="text-sm text-rose-600 mb-4">{error}</p>
+          <button
+            type="button"
+            onClick={fetchMovies}
+            className="px-5 py-2 bg-[#F84464] text-white rounded-full text-sm font-medium"
+          >
+            Retry
+          </button>
+        </div>
+      ) : list.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {list.map((data) => (
-              <div key={data.id} className="flex justify-center">
-                <MovieCard
-                  data={data}
-                  selectedCity={selectedCity}
-                />
-              </div>
+              <MovieCard key={data.id} data={data} selectedCity={selectedCity} />
             ))}
           </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center py-32 text-center animate-in fade-in zoom-in duration-500">
-            <div className="bg-gray-100 dark:bg-gray-800 p-6 rounded-full mb-4">
-              <Film className="h-12 w-12 text-gray-400 dark:text-gray-500 opacity-50" />
-            </div>
-            <h3 className="text-2xl font-semibold text-gray-900 dark:text-white mb-2">No movies found</h3>
-            <p className="text-gray-500 dark:text-gray-400 max-w-md mx-auto">
-              We couldn't find any movies matching your filters. Try adjusting your search or filters to find what you're looking for.
-            </p>
-            {isFiltersActive && (
-              <button onClick={resetFilters} className="mt-6 px-6 py-2.5 text-pink-600 font-medium hover:bg-pink-50 dark:hover:bg-pink-900/10 rounded-lg transition-colors">
-                Clear all filters
+
+          {hasMore && !loading && (
+            <div className="flex justify-center mt-10">
+              <button
+                type="button"
+                onClick={() => setPage((p) => p + 1)}
+                className="px-6 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium transition-colors"
+              >
+                Load More Movies
               </button>
-            )}
-          </div>
-        )}
-
-        {/* Load More Spinner */}
-        {loading && !initialLoading && (
-          <div className="flex justify-center py-12">
-            <div className="flex flex-col items-center gap-3">
-              <div className="w-8 h-8 border-4 border-pink-200 border-t-pink-600 rounded-full animate-spin"></div>
-              <span className="text-sm font-medium text-pink-600 dark:text-pink-400 animate-pulse">Loading more movies...</span>
             </div>
-          </div>
-        )}
-
-        {/* End of results */}
-        {!hasMore && list?.length > 0 && (
-          <div className="py-12 text-center border-t border-gray-200 dark:border-gray-800 mt-12">
-            <p className="text-gray-400 dark:text-gray-600 text-sm font-medium uppercase tracking-widest">End of list</p>
-          </div>
-        )}
-      </div>
+          )}
+        </>
+      ) : (
+        <div className="flex flex-col items-center justify-center py-20 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+          <Film className="h-10 w-10 text-slate-400 mb-3" />
+          <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-1">
+            No movies found
+          </h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-4">
+            Try clearing your filters or searching with different keywords.
+          </p>
+          {isFiltersActive && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-4 py-2 text-sm font-medium text-[#F84464] hover:underline"
+            >
+              Clear all filters
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

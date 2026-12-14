@@ -117,7 +117,7 @@ function Login({
         if (updatedSession.user.role === "ADMIN") {
           router.push("/admin/cinema");
         } else {
-          router.push("/customer/home/mumbai");
+          router.refresh();
         }
       } else {
         throw new Error("Session update failed");
@@ -132,83 +132,81 @@ function Login({
   };
 
   return (
-    <div className="mx-auto rounded-lg shadow-lg p-8 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 min-w-[32rem]">
-      <h2 className="text-2xl font-bold text-center text-gray-800 dark:text-white mb-8">
-        Login
+    <div className="mx-auto rounded-2xl shadow-2xl p-6 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full">
+      <h2 className="text-xl font-bold text-center text-slate-900 dark:text-white mb-6">
+        Sign in to BookMyShow
       </h2>
-      <form className="space-y-6" onSubmit={handleLogin}>
+      <form className="space-y-4" onSubmit={handleLogin}>
         <div>
           <Label
             htmlFor="email"
-            className="text-lg font-medium text-gray-700 dark:text-gray-300"
+            className="text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Email Address
           </Label>
           <Input
             id="email"
-            placeholder="example123@gmail.com"
+            placeholder="you@gmail.com"
             type="email"
             name="email"
-            className="mt-1 block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 h-14 rounded-md shadow-sm text-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-800 dark:text-white"
-            style={{ fontSize: "1.5rem" }}
+            className="mt-1.5 h-10 text-sm"
           />
           {errors.email && (
-            <p className="mt-1 text-lg text-red-600">{errors.email}</p>
+            <p className="mt-1 text-xs text-rose-600">{errors.email}</p>
           )}
         </div>
 
         <div>
           <Label
             htmlFor="password"
-            className="text-lg font-medium text-gray-700 dark:text-gray-300"
+            className="text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Password
           </Label>
           <Input
             id="password"
-            placeholder="password"
+            placeholder="••••••••"
             type="password"
             name="password"
-            className="mt-1 block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 h-14 rounded-md shadow-sm text-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-800 dark:text-white"
-            style={{ fontSize: "1.5rem" }}
+            className="mt-1.5 h-10 text-sm"
           />
           {errors.password && (
-            <p className="mt-1 text-lg text-red-600">{errors.password}</p>
+            <p className="mt-1 text-xs text-rose-600">{errors.password}</p>
           )}
         </div>
 
         {errors.general && (
-          <p className="text-lg text-red-600 text-center">{errors.general}</p>
+          <p className="text-xs text-rose-600 text-center">{errors.general}</p>
         )}
 
         <button
           type="submit"
           disabled={isLoading}
-          className={`w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-lg font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 ${
+          className={`w-full flex justify-center py-2.5 px-4 rounded-xl shadow-sm text-sm font-semibold text-white bg-[#F84464] hover:bg-[#e13454] transition-colors ${
             isLoading ? "opacity-50 cursor-not-allowed" : ""
           }`}
         >
-          {isLoading ? "Login..." : "Login →"}
+          {isLoading ? "Signing in..." : "Sign in"}
         </button>
 
-        <p className="text-center text-lg text-gray-600 dark:text-gray-400">
+        <p className="text-center text-sm text-slate-600 dark:text-slate-400">
           Don&apos;t have an account?{" "}
           <button
             type="button"
             disabled={isLoading}
             onClick={() => setToggleCredential(!toggleCredential)}
-            className="font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300"
+            className="font-medium text-[#F84464] hover:underline"
           >
             Register
           </button>
         </p>
 
-        <div className="relative my-6">
+        <div className="relative my-4">
           <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-gray-300 dark:border-gray-600"></div>
+            <div className="w-full border-t border-slate-200 dark:border-slate-700"></div>
           </div>
-          <div className="relative flex justify-center text-lg">
-            <span className="px-2 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400">
+          <div className="relative flex justify-center text-xs">
+            <span className="px-2 bg-white dark:bg-slate-900 text-slate-500">
               Or continue with
             </span>
           </div>
@@ -217,12 +215,12 @@ function Login({
         <button
           type="button"
           onClick={loginWithGoogle}
-          className="w-full flex items-center justify-center px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-lg font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+          className="w-full flex items-center justify-center px-4 py-2.5 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
+            width="18"
+            height="18"
             viewBox="0 0 24 24"
             fill="currentColor"
             className="mr-2"

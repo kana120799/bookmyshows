@@ -1,25 +1,24 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useSelector } from "react-redux";
-import { Film, Ticket } from "lucide-react";
-
+import { useDispatch, useSelector } from "react-redux";
+import { Film, MapPin, Ticket } from "lucide-react";
 import { RootState } from "@/GlobalState/store";
+import { setCityToggle } from "@/GlobalState/slices/citySlice";
 import { MovieType } from "@/types/movieType";
-
 import MovieCard from "./MovieCard";
 import { MovieGridSkeleton } from "./MovieSkeleton";
 
 function ShowMovieList() {
+  const dispatch = useDispatch();
   const { selectedCity } = useSelector((state: RootState) => state.city);
-
   const [list, setList] = useState<MovieType[]>([]);
-  const [loading, setLoading] = useState(true);
-
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!selectedCity) {
       setList([]);
+      setLoading(false);
       return;
     }
 
@@ -34,71 +33,89 @@ function ShowMovieList() {
         );
 
         if (!response.ok) {
-          throw new Error(`Failed to fetch movies`);
+          throw new Error("Failed to fetch movies");
         }
 
         const data = await response.json();
         setList(data.data ?? []);
-        setLoading(false);
-      } catch (error: any) {
-        if (error.name !== "AbortError") {
-          console.error("Error fetching movies:", error);
+      } catch (error) {
+        if ((error as Error).name !== "AbortError") {
+          console.error("Error fetching city shows:", error);
           setList([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
     }
 
     fetchMovies();
-
     return () => controller.abort();
   }, [selectedCity]);
 
-  /** No city selected (important) */
   if (!selectedCity) {
-    return null; // Home will handle CityPanel
+    return null;
   }
 
-  return (
-    <section className="bg-gray-50/50 dark:bg-gray-950 mb-10 transition-colors duration-300">
-      <div className="w-full pl-6 md:pl-24 xl:pl-0 mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8">
+  const cityLabel =
+    selectedCity.charAt(0).toUpperCase() + selectedCity.slice(1);
 
-        {/* Header */}
-        <div className="flex items-center space-x-3 mb-8 border-b border-gray-200 dark:border-gray-800 pb-4">
-          <div className="p-2 bg-pink-100 dark:bg-pink-900/20 rounded-lg">
-            <Ticket className="h-6 w-6 text-pink-600 dark:text-pink-500" />
+  return (
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-[#F84464]/10 rounded-lg">
+            <Ticket className="h-5 w-5 text-[#F84464]" />
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">
-            Book Tickets in <span className="text-pink-600 dark:text-pink-500">{selectedCity?.charAt(0).toUpperCase() + selectedCity?.slice(1)}</span>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Book Tickets in{" "}
+            <span className="text-[#F84464]">{cityLabel}</span>
           </h2>
         </div>
 
-        {/* Content */}
-        {loading ? (
-          <MovieGridSkeleton count={4} />
-        ) : list.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 md:gap-8">
-            {list.map((movie) => (
-              <div key={movie.id} className="flex justify-center">
-                <MovieCard
-                  data={movie}
-                  selectedCity={selectedCity}
-                />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center py-20 text-center animate-in fade-in zoom-in duration-500 bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm mt-4">
-            <div className="bg-gray-100 dark:bg-gray-800 p-5 rounded-full mb-4">
-              <Film className="h-10 w-10 text-gray-400 dark:text-gray-500 opacity-60" />
-            </div>
-            <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-1">No shows available</h3>
-            <p className="text-gray-500 dark:text-gray-400 max-w-sm mx-auto">
-              There are currently no shows available in {selectedCity}. Try checking back later or select a different city.
-            </p>
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => dispatch(setCityToggle())}
+          className="text-sm font-medium text-[#F84464] hover:underline inline-flex items-center gap-1"
+        >
+          <MapPin className="w-3.5 h-3.5" />
+          Switch City
+        </button>
       </div>
+
+      {loading ? (
+        <MovieGridSkeleton count={4} />
+      ) : list.length > 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {list.map((movie) => (
+            <MovieCard
+              key={movie.id}
+              data={movie}
+              selectedCity={selectedCity}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-col items-center justify-center py-12 px-4 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+          <div className="bg-slate-100 dark:bg-slate-800 p-3.5 rounded-full mb-3">
+            <Film className="h-7 w-7 text-slate-400" />
+          </div>
+          <h3 className="text-base font-semibold text-slate-900 dark:text-white mb-1">
+            No live shows in {cityLabel} yet
+          </h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-4">
+            Try switching to another metro city or browse all movies below.
+          </p>
+          <button
+            type="button"
+            onClick={() => dispatch(setCityToggle())}
+            className="px-4 py-2 rounded-full bg-[#F84464] hover:bg-[#e13454] text-white text-sm font-medium transition-colors"
+          >
+            Choose Another City
+          </button>
+        </div>
+      )}
     </section>
   );
 }

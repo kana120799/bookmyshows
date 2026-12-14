@@ -16,7 +16,7 @@ interface MovieData {
   rating: number;
   voteCount: number;
   durationMins: number;
-  genres: string[];
+  genre: string[];
   releaseDate: string;
   language: string;
   ageRating: string;
@@ -29,12 +29,20 @@ interface MovieData {
 }
 
 export default function Page() {
-  const { id: movieId } = useParams<{ id: string }>();
+  const { id: movieId, city: routeCity } = useParams<{
+    id: string;
+    city: string;
+  }>();
   const [movieData, setMovieData] = useState<MovieData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const { selectedCity } = useSelector((state: RootState) => state.city);
   const { data: session } = useSession();
+
+  const resolvedCity =
+    routeCity && routeCity !== "all" && routeCity !== "null"
+      ? decodeURIComponent(routeCity)
+      : selectedCity || undefined;
 
   useEffect(() => {
     const fetchMovieDetails = async () => {
@@ -46,7 +54,6 @@ export default function Page() {
           headers: {
             "Content-Type": "application/json",
           },
-          next: { revalidate: 10 * 60 * 60 },
         });
         const responseData = await response.json();
         setMovieData(responseData.data);
@@ -84,7 +91,7 @@ export default function Page() {
           rating={movieData.rating}
           voteCount={movieData.voteCount}
           durationMins={movieData.durationMins}
-          genre={movieData.genres}
+          genre={movieData.genre}
           releaseDate={movieData.releaseDate}
           language={movieData.language}
           ageRating={movieData.ageRating}
@@ -93,7 +100,7 @@ export default function Page() {
           Actors={movieData.Actors}
           country={movieData.country}
           Year={movieData.Year}
-          selectedCity={selectedCity || undefined}
+          selectedCity={resolvedCity}
           session={
             session
               ? {

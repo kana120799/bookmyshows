@@ -166,6 +166,7 @@ export async function getMoviesWithRegionShows(
                 ? {
                   city: {
                     equals: city,
+                    mode: "insensitive",
                   },
                 }
                 : undefined,

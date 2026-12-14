@@ -110,20 +110,20 @@ function Register({
   };
 
   return (
-    <div className="mx-auto rounded-lg shadow-lg p-8 bg-white dark:bg-gray-900 border border-gray-200 min-w-[36rem] dark:border-gray-700">
-      <h2 className="text-2xl font-bold text-center text-gray-800 dark:text-white mb-8">
-        Register
+    <div className="mx-auto rounded-2xl shadow-2xl p-6 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full">
+      <h2 className="text-xl font-bold text-center text-slate-900 dark:text-white mb-1">
+        Create your account
       </h2>
-      <p className="text-lg text-center text-gray-600 dark:text-gray-400 mb-6">
-        Please provide all the necessary information
+      <p className="text-xs text-center text-slate-500 dark:text-slate-400 mb-6">
+        Please provide your details below
       </p>
 
-      <form className="space-y-6" onSubmit={handleRegister}>
-        <div className="flex flex-col md:flex-row gap-4">
-          <div className="flex-1">
+      <form className="space-y-4" onSubmit={handleRegister}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
             <Label
               htmlFor="firstname"
-              className="text-lg font-medium text-gray-700 dark:text-gray-300"
+              className="text-sm font-medium text-slate-700 dark:text-slate-300"
             >
               First Name
             </Label>
@@ -132,17 +132,16 @@ function Register({
               placeholder="Ankit"
               type="text"
               name="firstname"
-              className="mt-1 block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 h-14 rounded-md shadow-sm text-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-800 dark:text-white"
-              style={{ fontSize: "1.5rem" }}
+              className="mt-1 h-10 text-sm"
             />
             {errors.firstname && (
-              <p className="mt-1 text-lg text-red-600">{errors.firstname}</p>
+              <p className="mt-1 text-xs text-rose-600">{errors.firstname}</p>
             )}
           </div>
-          <div className="flex-1">
+          <div>
             <Label
               htmlFor="lastname"
-              className="text-lg font-medium text-gray-700 dark:text-gray-300"
+              className="text-sm font-medium text-slate-700 dark:text-slate-300"
             >
               Last Name
             </Label>
@@ -151,11 +150,10 @@ function Register({
               placeholder="Sharma"
               type="text"
               name="lastname"
-              className="mt-1 block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 h-14 rounded-md shadow-sm text-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-800 dark:text-white"
-              style={{ fontSize: "1.5rem" }}
+              className="mt-1 h-10 text-sm"
             />
             {errors.lastname && (
-              <p className="mt-1 text-lg text-red-600">{errors.lastname}</p>
+              <p className="mt-1 text-xs text-rose-600">{errors.lastname}</p>
             )}
           </div>
         </div>
@@ -163,59 +161,57 @@ function Register({
         <div>
           <Label
             htmlFor="email"
-            className="text-lg font-medium text-gray-700 dark:text-gray-300"
+            className="text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Email Address
           </Label>
           <Input
             id="email"
-            placeholder="example123@gmail.com"
+            placeholder="you@gmail.com"
             type="email"
             name="email"
-            className="mt-1 block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 h-14 rounded-md shadow-sm text-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-800 dark:text-white"
-            style={{ fontSize: "1.5rem" }}
+            className="mt-1 h-10 text-sm"
           />
           {errors.email && (
-            <p className="mt-1 text-lg text-red-600">{errors.email}</p>
+            <p className="mt-1 text-xs text-rose-600">{errors.email}</p>
           )}
         </div>
 
         <div>
           <Label
             htmlFor="password"
-            className="text-lg font-medium text-gray-700 dark:text-gray-300"
+            className="text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Password
           </Label>
           <Input
             id="password"
-            placeholder="password"
+            placeholder="••••••••"
             type="password"
             name="password"
-            className="mt-1 block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 h-14 rounded-md shadow-sm text-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-800 dark:text-white"
-            style={{ fontSize: "1.5rem" }}
+            className="mt-1 h-10 text-sm"
           />
           {errors.password && (
-            <p className="mt-1 text-lg text-red-600">{errors.password}</p>
+            <p className="mt-1 text-xs text-rose-600">{errors.password}</p>
           )}
         </div>
 
         <button
           type="submit"
           disabled={isLoading}
-          className={`w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-lg font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 ${
+          className={`w-full flex justify-center py-2.5 px-4 rounded-xl shadow-sm text-sm font-semibold text-white bg-[#F84464] hover:bg-[#e13454] transition-colors ${
             isLoading ? "opacity-50 cursor-not-allowed" : ""
           }`}
         >
-          {isLoading ? "Signing up..." : "Sign up →"}
+          {isLoading ? "Signing up..." : "Create Account"}
         </button>
-        <p className="text-center text-lg text-gray-600 dark:text-gray-400">
+        <p className="text-center text-sm text-slate-600 dark:text-slate-400">
           Already have an account?{" "}
           <button
             type="button"
             disabled={isLoading}
             onClick={() => setToggleCredential(!toggleCredential)}
-            className="font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300"
+            className="font-medium text-[#F84464] hover:underline"
           >
             Login
           </button>

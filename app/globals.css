@@ -10,9 +10,8 @@
 }
 
 html {
-  font-size: 62.5%;
-  /* 1rem = 10px */
   overflow-x: hidden;
+  scroll-behavior: smooth;
 }
 
 body {

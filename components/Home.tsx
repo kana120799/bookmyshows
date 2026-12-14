@@ -1,49 +1,46 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
+import { RootState } from "@/GlobalState/store";
 import { setSelectedCity } from "@/GlobalState/slices/citySlice";
+import Navbar from "./Navbar";
+import GlobalCityWrapper from "./GlobalCityWrapper";
+import CustomerCinema from "./CustomerCinema";
+import ChatButton from "./ChatBot/ChatButton";
 
 export default function Home() {
   const router = useRouter();
-  const pathname = usePathname();
   const dispatch = useDispatch();
   const { data: session, status } = useSession();
+  const { selectedCity } = useSelector((state: RootState) => state.city);
 
   useEffect(() => {
     if (status === "loading") return;
-    // ADMIN redirect
+
     if (session?.user?.role === "ADMIN") {
       router.replace("/admin/cinema");
       return;
     }
 
-    // Get city from URL
-    const cityFromUrl = pathname.startsWith("/customer/home/")
-      ? pathname.split("/")[3]
-      : null;
-
-    // Get city from localStorage
-    const cityFromStorage =
-      typeof window !== "undefined"
-        ? localStorage.getItem("city")
-        : null;
-
-    // Final city decision
-    const finalCity = cityFromUrl || cityFromStorage || "mumbai";
-
-    // Sync redux + localStorage
-    dispatch(setSelectedCity(finalCity));
-    localStorage.setItem("city", finalCity);
-
-    // Redirect root → city page
-    if (pathname === "/") {
-      router.replace(`/customer/home/${finalCity}`);
+    if (!selectedCity && typeof window !== "undefined") {
+      const savedCity = localStorage.getItem("city");
+      if (savedCity && savedCity !== "null") {
+        dispatch(setSelectedCity(savedCity.toLowerCase()));
+      }
     }
-  }, [status, pathname, session, router, dispatch]);
+  }, [status, session, selectedCity, dispatch, router]);
 
-  // IMPORTANT: do NOT show Loader here
-  return null;
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+      <Navbar />
+      <GlobalCityWrapper />
+      <main className="flex-1">
+        <CustomerCinema />
+      </main>
+      <ChatButton />
+    </div>
+  );
 }
