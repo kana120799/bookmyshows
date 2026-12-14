@@ -1,26 +1,55 @@
+import { auth } from "@/auth";
 import { lockBooking } from "@/controllers/bookingController";
+import { withIdempotency } from "@/lib/redis/idempotency";
+import { extractTraceId, runWithTrace } from "@/lib/observability/tracing";
 import { NextRequest, NextResponse } from "next/server";
 
 export const POST = async (req: NextRequest) => {
-  const { searchParams } = new URL(req.url);
-  const selectedSeatIdsString = searchParams.get("selectedSeatIds");
-  const totalString = searchParams.get("total");
-  const userId = searchParams.get("userId") as string;
-  const showId = searchParams.get("showId") as string;
-
-  if (!selectedSeatIdsString || !totalString || !userId || !showId) {
-    return NextResponse.json({ error: "Missing parameters" }, { status: 400 });
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const selectedSeatIds = selectedSeatIdsString.split(",").filter(Boolean);
-  const total = parseFloat(totalString);
+  const traceId = extractTraceId(req.headers);
 
-  if (selectedSeatIds.length === 0 || isNaN(total)) {
-    return NextResponse.json(
-      { error: "Invalid seat IDs or total" },
-      { status: 400 }
-    );
-  }
+  return runWithTrace(
+    { traceId, userId: session.user.id, route: "/api/booking" },
+    () =>
+      withIdempotency(req, `booking:${session.user.id}`, async () => {
+        const { searchParams } = new URL(req.url);
+        const selectedSeatIdsString = searchParams.get("selectedSeatIds");
+        const requestedUserId = searchParams.get("userId");
+        const showId = searchParams.get("showId");
 
-  return await lockBooking({ selectedSeatIds, total, userId, showId });
+        if (!selectedSeatIdsString || !showId) {
+          return NextResponse.json(
+            { error: "Missing parameters" },
+            { status: 400 }
+          );
+        }
+
+        if (requestedUserId && requestedUserId !== session.user.id) {
+          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        }
+
+        const selectedSeatIds = Array.from(
+          new Set(selectedSeatIdsString.split(",").filter(Boolean))
+        );
+
+        if (selectedSeatIds.length === 0) {
+          return NextResponse.json(
+            { error: "Invalid seat IDs" },
+            { status: 400 }
+          );
+        }
+
+        const res = await lockBooking({
+          selectedSeatIds,
+          userId: session.user.id,
+          showId,
+        });
+        res.headers.set("x-request-id", traceId);
+        return res;
+      })
+  );
 };

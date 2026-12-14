@@ -1,11 +1,11 @@
-import { ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings } from "@langchain/google-genai";
+import { GoogleGenerativeAIEmbeddings } from "@langchain/google-genai";
 import { Document } from "@langchain/core/documents";
 import { VectorStore } from "@langchain/core/vectorstores";
 import { TaskType } from "@google/generative-ai";
 
 // Custom Memory Vector Store Implementation
 class SimpleMemoryVectorStore extends VectorStore {
-    memoryVectors: { content: string; embedding: number[]; metadata: Record<string, any> }[] = [];
+    memoryVectors: { content: string; embedding: number[]; metadata: Record<string, unknown> }[] = [];
 
     _vectorstoreType(): string {
         return "memory";
@@ -71,21 +71,24 @@ class SimpleMemoryVectorStore extends VectorStore {
     }
 }
 
-const apiKey = process.env.GOOGLE_AI_KEY;
-if (!apiKey) throw new Error("GOOGLE_AI_KEY is missing");
-
-const embeddings = new GoogleGenerativeAIEmbeddings({
-    model: "models/text-embedding-004",
-    apiKey: apiKey,
-    taskType: TaskType.RETRIEVAL_DOCUMENT,
-});
-
 let vectorStore: SimpleMemoryVectorStore | null = null;
+
+function getEmbeddings() {
+    const apiKey = process.env.GOOGLE_AI_KEY;
+    if (!apiKey) throw new Error("GOOGLE_AI_KEY is missing");
+
+    return new GoogleGenerativeAIEmbeddings({
+        model: "models/text-embedding-004",
+        apiKey,
+        taskType: TaskType.RETRIEVAL_DOCUMENT,
+    });
+}
 
 // Initialize with Static Policy / FAQ Data
 export const initializeVectorStore = async () => {
     if (vectorStore) return vectorStore;
-    console.log("Initializing Static Vector Store...");
+
+    const embeddings = getEmbeddings();
 
     const docs: Document[] = [
         new Document({
@@ -100,7 +103,7 @@ Answer: PENDING means you are selecting seats. CONFIRMED means payment is succes
         }),
         new Document({
             pageContent: `Policy: Cancellation and Refunds
-Answer: Tickets once booked cannot be cancelled or refunded manually. However, if a show is cancelled by the cinema, a full refund will be processed within 5-7 working days.`,
+Answer: Confirmed bookings can be cancelled for a full Stripe refund up to 2 hours before the show start time from the My Bookings page. Cancellations are not permitted within 2 hours of showtime. If a show is cancelled by the cinema, a full refund is processed within 5-7 working days.`,
             metadata: { type: "policy" },
         }),
         new Document({

@@ -49,6 +49,13 @@ enum PaymentMode {
   UPI
 }
 
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
 
 model User {
   id        String  @id @default(uuid())
@@ -204,4 +211,20 @@ model MailTicket {
   booking    Booking @relation(fields: [bookingId], references: [id])
   email      String
   sentAt     DateTime @default(now())
+}
+
+model OutboxEvent {
+  id          String       @id @default(uuid())
+  eventType   String
+  aggregateId String
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  lastError   String?
+  publishedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([status, createdAt])
+  @@index([aggregateId])
 }

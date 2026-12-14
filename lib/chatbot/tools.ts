@@ -1,3 +1,4 @@
+import { BookingStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 // --- Types ---
@@ -17,7 +18,7 @@ export interface CinemaFilters {
 }
 
 export interface BookingFilters {
-    status?: "CONFIRMED" | "CANCELLED" | "PENDING";
+    status?: "CONFIRMED" | "CANCELED" | "CANCELLED" | "PENDING" | "EXPIRED";
     count?: number;
 }
 
@@ -25,7 +26,7 @@ export interface BookingFilters {
 
 export const findMovies = async (filters: MovieFilters) => {
     console.log(`Finding movies with filters: ${JSON.stringify(filters)}`);
-    const where: any = {};
+    const where: Prisma.MovieWhereInput = {};
 
     if (filters.title) where.title = { contains: filters.title, mode: "insensitive" };
     if (filters.genre) where.genre = { hasSome: [filters.genre] };
@@ -57,9 +58,7 @@ export const findMovies = async (filters: MovieFilters) => {
     })), null, 2);
 };
 
-export const findShows = async (movieName: string) => {
-    // Keep this simple for now, can be upgraded later
-    console.log(`Finding shows for movie: ${movieName}`);
+export const findShows = async (movieName: string, city?: string) => {
     const movie = await prisma.movie.findFirst({
         where: { title: { contains: movieName, mode: "insensitive" } }
     });
@@ -68,32 +67,65 @@ export const findShows = async (movieName: string) => {
     const shows = await prisma.show.findMany({
         where: {
             movieId: movie.id,
-            startTime: { gte: new Date() }
+            startTime: { gte: new Date() },
+            ...(city
+                ? {
+                    cinemaHall: {
+                        cinema: {
+                            address: {
+                                city: { contains: city, mode: "insensitive" },
+                            },
+                        },
+                    },
+                }
+                : {}),
         },
         include: {
             cinemaHall: {
                 include: { cinema: { include: { address: true } } }
-            }
+            },
+            seats: {
+                where: { status: "AVAILABLE", isReserved: false },
+                select: { type: true, price: true },
+            },
         },
         orderBy: { startTime: 'asc' },
-        take: 5
+        take: 6
     });
 
-    if (shows.length === 0) return `No upcoming shows found for '${movie.title}'.`;
+    if (shows.length === 0) {
+        return `No upcoming shows found for '${movie.title}'${city ? ` in ${city}` : ""}.`;
+    }
 
-    return JSON.stringify(shows.map(s => ({
-        movie: movie.title,
-        cinema: s.cinemaHall.cinema.name,
-        location: s.cinemaHall.cinema.address?.city,
-        time: s.startTime.toLocaleString(),
-    })), null, 2);
+    return JSON.stringify(shows.map(s => {
+        const availableByType: Record<string, { count: number; price: number }> = {};
+        for (const seat of s.seats) {
+            const current = availableByType[seat.type];
+            if (!current) {
+                availableByType[seat.type] = { count: 1, price: seat.price };
+            } else {
+                current.count += 1;
+                current.price = Math.min(current.price, seat.price);
+            }
+        }
+
+        return {
+            showId: s.id,
+            movie: movie.title,
+            cinema: s.cinemaHall.cinema.name,
+            hall: s.cinemaHall.name,
+            city: s.cinemaHall.cinema.address?.city,
+            time: s.startTime.toISOString(),
+            availableSeats: availableByType,
+        };
+    }), null, 2);
 };
 
 export const findCinemas = async (filters: CinemaFilters) => {
     console.log(`Finding cinemas with filters: ${JSON.stringify(filters)}`);
 
     // Build query
-    const where: any = {};
+    const where: Prisma.CinemaWhereInput = {};
 
     // 1. Basic Filters
     if (filters.name) where.name = { contains: filters.name, mode: "insensitive" };
@@ -138,9 +170,12 @@ export const findCinemas = async (filters: CinemaFilters) => {
 export const findBookings = async (userId: string, filters: BookingFilters) => {
     console.log(`Finding bookings for User ${userId} with filters: ${JSON.stringify(filters)}`);
 
-    const where: any = { userId: userId };
+    const where: Prisma.BookingWhereInput = { userId };
 
-    if (filters.status) where.status = filters.status;
+    if (filters.status) {
+        const normalized = filters.status.toUpperCase();
+        where.status = (normalized === "CANCELLED" ? "CANCELED" : normalized) as BookingStatus;
+    }
 
     const bookings = await prisma.booking.findMany({
         where,

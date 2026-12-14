@@ -1,15 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { addressType } from "@/types/cinemaType";
-// import nodemailer from "nodemailer";
-
-// import { Kafka } from "kafkajs";
-
-// const kafka = new Kafka({
-//   clientId: "nextjs-app",
-//   brokers: ["192.168.29.249:9092"],
-// });
-// const producer = kafka.producer();
+import { invalidateCache, showSeatsCacheKey } from "@/lib/redis/cache";
 
 // Add Cinema
 // export async function addCinema(data: {
@@ -324,6 +316,10 @@ export async function getCinemasByCityAndMovie(
             }),
           ];
         })
+      );
+
+      await Promise.all(
+        showsToUpdate.map((show) => invalidateCache(showSeatsCacheKey(show.id)))
       );
     }
 

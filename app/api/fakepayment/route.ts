@@ -1,50 +1,95 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import redis from "@/utils/redisClient";
-import Stripe from "stripe";
-import { unlockSeats } from "@/utils/redisLock";
+import { stripe } from "@/lib/stripe";
+import { unlockSeats, verifySeatLocks } from "@/utils/redisLock";
+import { calculateBookingTotal, fulfillBookingPayment } from "@/lib/bookingFulfillment";
+import { cancelSeatExpiry } from "@/lib/queues/queues";
+import { invalidateCache, showSeatsCacheKey } from "@/lib/redis/cache";
 
 export async function POST(req: NextRequest) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { tempBookId } = await req.json();
-  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+  if (!tempBookId) {
+    return NextResponse.json({ error: "tempBookId is required" }, { status: 400 });
+  }
+
+  const currentUserId = session.user.id;
 
   try {
-    // Check TempBooking and its expiration
     const tempBooking = await prisma.tempBooking.findUnique({
       where: { id: tempBookId },
     });
 
-    if (!tempBooking || tempBooking.expiresAt < new Date()) {
-      if (tempBooking) {
-        await unlockSeats(tempBooking.seatIds, tempBooking.showId);
-        await prisma.tempBooking.delete({ where: { id: tempBookId } });
-      }
+    if (!tempBooking) {
+      return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+    }
+
+    if (tempBooking.userId !== currentUserId) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    if (tempBooking.expiresAt < new Date()) {
+      await prisma.$transaction(async (tx) => {
+        await tx.showSeat.updateMany({
+          where: {
+            id: { in: tempBooking.seatIds },
+            showId: tempBooking.showId,
+            status: "LOCKED",
+          },
+          data: { status: "AVAILABLE", isReserved: false },
+        });
+        await tx.tempBooking.deleteMany({ where: { id: tempBookId } });
+      });
+      await Promise.all([
+      unlockSeats(tempBooking.seatIds, tempBooking.showId, currentUserId),
+      cancelSeatExpiry(tempBooking.id),
+      invalidateCache(showSeatsCacheKey(tempBooking.showId)),
+    ]);
       return NextResponse.json({ error: "Booking expired" }, { status: 410 });
     }
 
-    // Verify Redis locks
-    const lockChecks = await Promise.all(
-      tempBooking.seatIds.map((seatId) =>
-        redis.get(`lock:seat:${tempBooking.showId}:${seatId}`)
-      )
+    const ownsLocks = await verifySeatLocks(
+      tempBooking.seatIds,
+      tempBooking.showId,
+      currentUserId
     );
-
-    if (lockChecks.some((lock) => lock !== tempBooking.userId)) {
-      await unlockSeats(tempBooking.seatIds, tempBooking.showId);
-      await prisma.tempBooking.delete({ where: { id: tempBookId } });
+    if (!ownsLocks) {
       return NextResponse.json(
         { error: "Seats no longer reserved by you" },
         { status: 409 }
       );
     }
 
-    //  Create confirmed Booking in a transaction
     const result = await prisma.$transaction(async (tx) => {
+      const deleted = await tx.tempBooking.deleteMany({
+        where: { id: tempBookId, userId: currentUserId },
+      });
+      if (deleted.count === 0) {
+        throw new Error("Temporary booking already consumed");
+      }
+
+      const seats = await tx.showSeat.findMany({
+        where: {
+          id: { in: tempBooking.seatIds },
+          showId: tempBooking.showId,
+          status: "LOCKED",
+        },
+      });
+      if (seats.length !== tempBooking.seatIds.length) {
+        throw new Error("Seats no longer locked");
+      }
+
+      const amount = calculateBookingTotal(seats);
+
       const booking = await tx.booking.create({
         data: {
-          userId: tempBooking.userId,
+          userId: currentUserId,
           showId: tempBooking.showId,
-          // status: "CONFIRMED",
           status: "PENDING",
           seats: {
             create: tempBooking.seatIds.map((seatId) => ({
@@ -55,17 +100,16 @@ export async function POST(req: NextRequest) {
       });
 
       await tx.showSeat.updateMany({
-        where: { id: { in: tempBooking.seatIds } },
+        where: { id: { in: tempBooking.seatIds }, showId: tempBooking.showId },
         data: { isReserved: true, status: "RESERVED" },
       });
 
-      // Create Stripe Payment Intent
       const paymentIntent = await stripe.paymentIntents.create({
-        amount: Math.round(tempBooking.total * 100), // Convert to cents
+        amount: Math.round(amount * 100),
         currency: "usd",
         description: `Booking ${booking.id} for show ${tempBooking.showId}`,
         metadata: {
-          userId: tempBooking.userId,
+          userId: currentUserId,
           bookingId: booking.id,
           showId: tempBooking.showId,
         },
@@ -74,29 +118,33 @@ export async function POST(req: NextRequest) {
           allow_redirects: "never",
         },
       });
-      // Create Payment record
+
       const payment = await tx.payment.create({
         data: {
           bookingId: booking.id,
-          amount: tempBooking.total,
+          amount,
           mode: "CARD",
           status: "PENDING",
           paymentIntentId: paymentIntent.id,
           clientSecret: paymentIntent.client_secret,
         },
       });
-      await tx.tempBooking.delete({ where: { id: tempBookId } });
-      return { booking, payment, clientSecret: paymentIntent.client_secret };
+
+      return { booking, payment, clientSecret: paymentIntent.client_secret, amount };
     });
 
-    await unlockSeats(tempBooking.seatIds, tempBooking.showId);
+    await Promise.all([
+      unlockSeats(tempBooking.seatIds, tempBooking.showId, currentUserId),
+      cancelSeatExpiry(tempBooking.id),
+      invalidateCache(showSeatsCacheKey(tempBooking.showId)),
+    ]);
 
     return NextResponse.json(
       {
         bookingId: result.booking.id,
         paymentId: result.payment.id,
         clientSecret: result.clientSecret,
-        amount: tempBooking.total,
+        amount: result.amount,
       },
       { status: 200 }
     );
@@ -107,8 +155,12 @@ export async function POST(req: NextRequest) {
       where: { id: tempBookId },
     });
 
-    if (tempBooking) {
-      await unlockSeats(tempBooking.seatIds, tempBooking.showId);
+    if (tempBooking && tempBooking.userId === currentUserId) {
+      await Promise.all([
+      unlockSeats(tempBooking.seatIds, tempBooking.showId, currentUserId),
+      cancelSeatExpiry(tempBooking.id),
+      invalidateCache(showSeatsCacheKey(tempBooking.showId)),
+    ]);
     }
 
     return NextResponse.json(
@@ -121,58 +173,66 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// handle payment confirmation
 export async function PATCH(req: NextRequest) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { paymentId, paymentIntentId } = await req.json();
+  if (!paymentId || !paymentIntentId) {
+    return NextResponse.json(
+      { error: "paymentId and paymentIntentId are required" },
+      { status: 400 }
+    );
+  }
 
   try {
-    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
-    // Verify payment status with Stripe
+    const existingPayment = await prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { booking: true },
+    });
+
+    if (!existingPayment) {
+      return NextResponse.json({ error: "Payment not found" }, { status: 404 });
+    }
+
+    if (existingPayment.booking.userId !== session.user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    const paymentStatus =
+      paymentIntent.status === "succeeded"
+        ? "COMPLETED"
+        : paymentIntent.status === "requires_payment_method"
+        ? "FAILED"
+        : "PENDING";
 
-    const updatedPayment = await prisma.$transaction(async (tx) => {
-      // Update payment status based on Stripe response
-      const paymentStatus =
-        paymentIntent.status === "succeeded"
-          ? "COMPLETED"
-          : paymentIntent.status === "requires_payment_method"
-          ? "FAILED"
-          : "PENDING";
-
-      const payment = await tx.payment.update({
+    if (paymentStatus === "COMPLETED") {
+      await fulfillBookingPayment(existingPayment.bookingId, paymentIntent.id);
+    } else {
+      await prisma.payment.update({
         where: { id: paymentId },
         data: {
           status: paymentStatus,
           transactionId: paymentIntent.id,
         },
-        include: { booking: true },
       });
-
-      // Update booking status if payment succeeded
-      if (paymentStatus === "COMPLETED") {
-        await tx.booking.update({
-          where: { id: payment.bookingId },
-          data: { status: "CONFIRMED" },
-        });
-      }
-
-      return payment;
-    });
+    }
 
     return NextResponse.json(
       {
-        paymentId: updatedPayment.id,
-        status: updatedPayment.status,
-        bookingId: updatedPayment.bookingId,
+        paymentId: existingPayment.id,
+        status: paymentStatus,
+        bookingId: existingPayment.bookingId,
       },
       { status: 200 }
     );
   } catch (error) {
     console.error("Payment confirmation error:", error);
     return NextResponse.json(
-      {
-        error: "Payment confirmation failed",
-      },
+      { error: "Payment confirmation failed" },
       { status: 500 }
     );
   }

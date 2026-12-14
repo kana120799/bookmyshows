@@ -1,38 +1,44 @@
-import Redis from "ioredis";
+import Redis, { type RedisOptions } from "ioredis";
 
-const globalForRedis = global as unknown as { redis: Redis };
+const globalForRedis = globalThis as unknown as { redis?: Redis };
 
 const redisUrl = process.env.REDIS_URL || process.env.REDIS_HOST || "";
-const useUri = redisUrl.startsWith("redis://") || redisUrl.startsWith("rediss://");
+const useUri =
+  redisUrl.startsWith("redis://") || redisUrl.startsWith("rediss://");
 
-const redis =
-  globalForRedis.redis ||
-  (useUri
-    ? new Redis(redisUrl, {
-        retryStrategy(times) {
-          const delay = Math.min(times * 50, 2000);
-          return delay;
-        },
-      })
+function buildOptions(forBullMQ = false): RedisOptions {
+  const isTest = process.env.NODE_ENV === "test";
+  return {
+    ...(forBullMQ ? { maxRetriesPerRequest: null, enableReadyCheck: false } : {}),
+    ...(isTest && !forBullMQ ? { lazyConnect: true } : {}),
+    retryStrategy(times) {
+      if (isTest) return null;
+      return Math.min(times * 50, 2000);
+    },
+  };
+}
+
+export function createRedisConnection(options?: { forBullMQ?: boolean }): Redis {
+  const opts = buildOptions(options?.forBullMQ ?? false);
+
+  const client = useUri
+    ? new Redis(redisUrl, opts)
     : new Redis({
-        host: process.env.REDIS_HOST,
+        host: process.env.REDIS_HOST || "127.0.0.1",
         port: Number(process.env.REDIS_PORT) || 6379,
         password: process.env.REDIS_PASSWORD || undefined,
-        retryStrategy(times) {
-          const delay = Math.min(times * 50, 2000);
-          return delay;
-        },
-      }));
+        ...opts,
+      });
 
+  client.on("error", (err) => {
+    console.error("Redis Client Error:", err);
+  });
+
+  return client;
+}
+
+const redis = globalForRedis.redis ?? createRedisConnection();
 if (process.env.NODE_ENV !== "production") globalForRedis.redis = redis;
-
-redis.on("error", (err) => {
-  console.error("Redis Client Error:", err);
-});
-
-redis.on("connect", () => {
-  console.log("Connected to Redis");
-});
 
 export default redis;
 

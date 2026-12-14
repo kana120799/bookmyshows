@@ -1,89 +1,41 @@
-// import redis from "./redisClient";
-
-// Lua script for atomic multi-key locking
-// const lockSeatsScript = `
-//   -- First, check if any seats are already locked
-//   for i, key in ipairs(KEYS) do
-//     if redis.call('GET', key) ~= false then
-//       return 0
-//     end
-//   end
-
-//   -- If all clear, attempt to lock all seats
-//   for i, key in ipairs(KEYS) do
-//     if redis.call('SET', key, ARGV[1], 'EX', ARGV[2], 'NX') == false then
-//       -- If any lock fails, release all previously acquired locks
-//       for j = 1, i-1 do
-//         redis.call('DEL', KEYS[j])
-//       end
-//       return 0
-//     end
-//   end
-//   return 1
-// `;
-
-// // Function to lock seats atomically
-// export async function lockSeats(
-//   seatIds: string[],
-//   showId: string,
-//   userId: string,
-//   ttl: number
-// ): Promise<boolean> {
-//   const keys = seatIds.map((seatId) => `lock:seat:${showId}:${seatId}`);
-//   try {
-//     const result = await redis.eval(
-//       lockSeatsScript,
-//       keys.length,
-//       ...keys,
-//       userId,
-//       ttl
-//     );
-//     return result === 1; // 1 = success, 0 = failure
-//   } catch (error) {
-//     console.error("Error locking seats:", error);
-//     return false;
-//   }
-// }
-
-// // Function to unlock seats
-// export async function unlockSeats(
-//   seatIds: string[],
-//   showId: string
-// ): Promise<void> {
-//   const keys = seatIds.map((seatId) => `lock:seat:${showId}:${seatId}`);
-//   try {
-//     await Promise.all(keys.map((key) => redis.del(key)));
-//   } catch (error) {
-//     console.error("Error unlocking seats:", error);
-//   }
-// }
-
 import redis from "./redisClient";
 
-// Lua script for atomic multi-key locking
 const lockSeatsScript = `
-  -- First, check if any seats are already locked
   for i, key in ipairs(KEYS) do
-    if redis.call('GET', key) ~= false then
+    if redis.call('EXISTS', key) == 1 then
       return 0
     end
   end
 
-  -- If all clear, attempt to lock all seats
   for i, key in ipairs(KEYS) do
-    redis.call('SET', key, ARGV[1], 'EX', ARGV[2])
+    redis.call('SET', key, ARGV[1], 'EX', ARGV[2], 'NX')
   end
   return 1
 `;
 
-// Function to lock seats atomically
+// Only release keys still owned by the same user so an expired hold can't evict a newer lock.
+const unlockOwnedSeatsScript = `
+  for i, key in ipairs(KEYS) do
+    if redis.call('GET', key) == ARGV[1] then
+      redis.call('DEL', key)
+    end
+  end
+  return 1
+`;
+
+export function seatLockKey(showId: string, seatId: string): string {
+  return `lock:${showId}:seat:${seatId}`;
+}
+
 export async function lockSeats(
   seatIds: string[],
   showId: string,
   userId: string,
   ttl: number
 ): Promise<boolean> {
-  const keys = seatIds.map((seatId) => `lock:${showId}:seat:${seatId}`);
+  if (seatIds.length === 0) return false;
+  const keys = seatIds.map((seatId) => seatLockKey(showId, seatId));
+
   try {
     const result = await redis.eval(
       lockSeatsScript,
@@ -92,21 +44,42 @@ export async function lockSeats(
       userId,
       ttl
     );
-    return result === 1; // 1 = success, 0 = failure
+    return result === 1;
   } catch (error) {
     console.error("Error locking seats:", error);
     return false;
   }
 }
 
-// Function to unlock seats
+export async function verifySeatLocks(
+  seatIds: string[],
+  showId: string,
+  userId: string
+): Promise<boolean> {
+  if (seatIds.length === 0) return false;
+  const keys = seatIds.map((seatId) => seatLockKey(showId, seatId));
+
+  try {
+    const owners = await redis.mget(...keys);
+    return owners.every((owner) => owner === userId);
+  } catch (error) {
+    console.error("Error verifying seat locks:", error);
+    return false;
+  }
+}
+
 export async function unlockSeats(
   seatIds: string[],
-  showId: string
+  showId: string,
+  userId?: string
 ): Promise<void> {
-  const keys = seatIds.map((seatId) => `lock:${showId}:seat:${seatId}`);
+  if (seatIds.length === 0) return;
+  const keys = seatIds.map((seatId) => seatLockKey(showId, seatId));
+
   try {
-    if (keys.length > 0) {
+    if (userId) {
+      await redis.eval(unlockOwnedSeatsScript, keys.length, ...keys, userId);
+    } else {
       await redis.del(...keys);
     }
   } catch (error) {

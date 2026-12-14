@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { stripe } from "@/lib/stripe";
 import { handleError } from "@/middleware/errorHandler";
+import { invalidateCache, showSeatsCacheKey } from "@/lib/redis/cache";
 
 export const POST = handleError(async (req: NextRequest) => {
     const session = await auth();
@@ -74,7 +75,7 @@ export const POST = handleError(async (req: NextRequest) => {
                 where: { id: booking.payment.id },
                 data: { status: "CANCELED" },
             });
-        } catch (error: any) {
+        } catch (error) {
             console.error("Stripe Refund Error:", error);
             return NextResponse.json(
                 { error: "Failed to process refund. Please contact support." },
@@ -84,8 +85,7 @@ export const POST = handleError(async (req: NextRequest) => {
     }
 
     // Transaction to update booking and seats
-    // Transaction to update booking and seats
-    await prisma.$transaction(async (tx: any) => {
+    await prisma.$transaction(async (tx) => {
         // 1. Update Booking Status
         await tx.booking.update({
             where: { id: bookingId },
@@ -93,7 +93,7 @@ export const POST = handleError(async (req: NextRequest) => {
         });
 
         // 2. Release Seats
-        const showSeatIds = booking.seats.map((s: any) => s.showSeatId);
+        const showSeatIds = booking.seats.map((s) => s.showSeatId);
         if (showSeatIds.length > 0) {
             await tx.showSeat.updateMany({
                 where: { id: { in: showSeatIds } },
@@ -101,6 +101,8 @@ export const POST = handleError(async (req: NextRequest) => {
             });
         }
     });
+
+    await invalidateCache(showSeatsCacheKey(booking.showId));
 
     return NextResponse.json(
         { message: "Booking canceled and refund initiated successfully" },

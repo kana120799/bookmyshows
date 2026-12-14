@@ -1,5 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { unlockSeats } from "@/utils/redisLock";
+import {
+  getCached,
+  invalidateCache,
+  setCached,
+  showSeatsCacheKey,
+} from "@/lib/redis/cache";
+import { redisCacheCounter } from "@/lib/metrics";
 
 type Seat = {
   id: string;
@@ -83,6 +91,8 @@ export async function initializeShowSeats({
     data: showSeats,
   });
 
+  await invalidateCache(showSeatsCacheKey(id));
+
   return NextResponse.json(
     { message: " Ticket prices submitted successfully!" },
     { status: 200 }
@@ -90,44 +100,54 @@ export async function initializeShowSeats({
 }
 
 export async function getShowSeats(id: string) {
-  // CRITICAL: Lazy Release Mechanism
-  // Check for expired temp bookings and release their seats
+  const cacheKey = showSeatsCacheKey(id);
+
   try {
     const now = new Date();
     const expiredBookings = await prisma.tempBooking.findMany({
       where: {
         showId: id,
-        expiresAt: { lt: now }, // Expired
+        expiresAt: { lt: now },
       },
     });
 
     if (expiredBookings.length > 0) {
+      const expiredBookingIds = expiredBookings.map((b) => b.id);
+      const seatsToRelease = expiredBookings.flatMap((b) => b.seatIds);
 
-      const expiredBookingIds = expiredBookings.map((b: { id: any; }) => b.id);
-      const seatsToRelease = expiredBookings.flatMap((b: { seatIds: any; }) => b.seatIds);
-
-      // Execute as transaction to ensure consistency
       await prisma.$transaction([
-        // 1. Unlock Seats
         prisma.showSeat.updateMany({
-          where: { id: { in: seatsToRelease } },
+          where: { id: { in: seatsToRelease }, status: "LOCKED" },
           data: { status: "AVAILABLE", isReserved: false },
         }),
-        // 2. Delete Expired Bookings
         prisma.tempBooking.deleteMany({
           where: { id: { in: expiredBookingIds } },
         }),
       ]);
+
+      await Promise.all(
+        expiredBookings.map((b) => unlockSeats(b.seatIds, b.showId, b.userId))
+      );
+      await invalidateCache(cacheKey);
     }
   } catch (error) {
     console.error("[LazyRelease] Error releasing seats:", error);
-    // Continue even if cleanup fails, so we don't block the user
   }
+
+  const cached = await getCached<{ data: unknown }>(cacheKey);
+  if (cached) {
+    redisCacheCounter.inc({ cache: "seats", outcome: "hit" });
+    return NextResponse.json(cached, { status: 200 });
+  }
+  redisCacheCounter.inc({ cache: "seats", outcome: "miss" });
 
   const seats = await prisma.showSeat.findMany({
     where: { showId: id },
     include: { show: true },
   });
 
-  return NextResponse.json({ data: seats }, { status: 200 });
+  const payload = { data: seats };
+  await setCached(cacheKey, payload, 60);
+
+  return NextResponse.json(payload, { status: 200 });
 }

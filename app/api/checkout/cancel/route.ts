@@ -1,71 +1,67 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { unlockSeats } from "@/utils/redisLock";
+import { releasePendingBooking } from "@/lib/bookingFulfillment";
 
 export async function POST(req: NextRequest) {
-    try {
-        const { bookingId, tempBookingId } = await req.json();
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
-        if (!bookingId) {
-            return NextResponse.json({ error: "Booking ID is required" }, { status: 400 });
-        }
+  try {
+    const { bookingId, tempBookingId } = await req.json();
 
-        console.log("Processing cancellation for Booking:", bookingId);
-
-        const booking = await prisma.booking.findUnique({
-            where: { id: bookingId },
-            include: { seats: true }
-        });
-
-        if (!booking || booking.status === "CONFIRMED") {
-            // Already confirmed or doesn't exist, nothing to cancel (or too late)
-            return NextResponse.json({ message: "Booking already confirmed or not found" }, { status: 200 });
-        }
-
-        const seatIds = booking.seats.map((seat) => seat.showSeatId);
-        const showId = booking.showId;
-
-        await prisma.$transaction(async (tx) => {
-            // 1. Release Seats in DB
-            await tx.showSeat.updateMany({
-                where: { id: { in: seatIds } },
-                data: { isReserved: false, status: "AVAILABLE" },
-            });
-
-            // 2. Mark Booking as CANCELED
-            await tx.booking.update({
-                where: { id: bookingId },
-                data: { status: "CANCELED" }
-            });
-
-            // 3. Mark Payment as FAILED (if exists)
-            // We can check if payment exists but updateMany is safe
-            await tx.payment.updateMany({
-                where: { bookingId: bookingId },
-                data: { status: "FAILED" }
-            });
-
-            // 4. Cleanup Temp Booking if matches (optional but good)
-            if (tempBookingId) {
-                // Check if it exists first to avoid error? deleteMany is safe for "if exists" logic usually but delete throws if not found
-                // usage deleteMany to be safe
-                await tx.tempBooking.deleteMany({
-                    where: { id: tempBookingId }
-                });
-            }
-        });
-
-        // 5. Release Redis Locks
-        if (seatIds.length > 0) {
-            await unlockSeats(seatIds, showId);
-        }
-
-        return NextResponse.json({ success: true, message: "Booking cancelled successfully" });
-    } catch (error: any) {
-        console.error("Cancellation error:", error);
-        return NextResponse.json(
-            { error: "Cancellation failed", details: error.message },
-            { status: 500 }
-        );
+    if (!bookingId) {
+      return NextResponse.json(
+        { error: "Booking ID is required" },
+        { status: 400 }
+      );
     }
+
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      select: { id: true, userId: true, status: true },
+    });
+
+    if (!booking) {
+      return NextResponse.json(
+        { message: "Booking not found" },
+        { status: 404 }
+      );
+    }
+
+    if (booking.userId !== session.user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    if (booking.status === "CONFIRMED") {
+      return NextResponse.json(
+        { message: "Booking already confirmed" },
+        { status: 200 }
+      );
+    }
+
+    await releasePendingBooking(bookingId, "CANCELED", "FAILED");
+
+    if (tempBookingId) {
+      await prisma.tempBooking.deleteMany({
+        where: { id: tempBookingId, userId: session.user.id },
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Booking cancelled successfully",
+    });
+  } catch (error) {
+    console.error("Cancellation error:", error);
+    return NextResponse.json(
+      {
+        error: "Cancellation failed",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 }
+    );
+  }
 }

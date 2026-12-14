@@ -1,156 +1,242 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
-import { PromptTemplate } from "@langchain/core/prompts";
-import { StringOutputParser } from "@langchain/core/output_parsers";
-import { RunnableSequence } from "@langchain/core/runnables";
-import { domainClassifierChain, intentClassifierChain, queryRefinerChain } from "./classifier";
-import { cinemaExtractorChain, movieExtractorChain, bookingExtractorChain } from "./extractors";
-import { findMovies, findShows, findCinemas, findBookings, MovieFilters, CinemaFilters, BookingFilters } from "./tools";
-import { searchKnowledgeBase } from "./rag";
+import {
+  AIMessage,
+  type AIMessageChunk,
+  type BaseMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "@langchain/core/messages";
+import { createAgentTools } from "./agentTools";
+import {
+  appendConversationTurns,
+  getConversationHistory,
+} from "./memory";
+import { llmRequestDuration } from "@/lib/metrics";
+import { logger } from "@/lib/observability/logger";
 
-const apiKey = process.env.GOOGLE_AI_KEY;
-if (!apiKey) throw new Error("GOOGLE_AI_KEY is missing");
+export type ChatStreamEvent =
+  | { type: "status"; text: string }
+  | { type: "token"; text: string }
+  | { type: "done"; fullText: string }
+  | { type: "error"; message: string };
 
-const model = new ChatGoogleGenerativeAI({
-    model: "gemini-2.0-flash",
-    maxOutputTokens: 500,
-    apiKey: apiKey,
-    temperature: 0.7, // Slightly creative for friendly responses
-});
+const MAX_TOOL_ROUNDS = 4;
 
-const responsePrompt = PromptTemplate.fromTemplate(`
-You are a smart, friendly, and professional assistant for a Movie Booking Application.
-Your goal is to answer the user's question based ONLY on the provided context (Data) and Intent.
+const SYSTEM_PROMPT = `You are the Movie Assistant for a BookMyShow ticket booking app.
+You ONLY help with movies, cinemas, showtimes, seat availability, ticket bookings, and booking/cancellation policies.
+If the user asks about unrelated topics (weather, coding, politics, general trivia), politely decline and explain what you can help with.
 
-User Query: {query}
-Detected Intent: {intent}
-Context / Data Found:
-{context}
+Rules:
+- Always use the provided tools for live database lookups (movies, showtimes, cinemas, user bookings, policies).
+- Never invent movie titles, showtimes, seat counts, or prices. Quote only verified tool output.
+- If a tool returns no results or AUTH_REQUIRED, explain clearly and suggest the next step.
+- Format lists cleanly and concisely.`;
 
-Guidelines:
-1. If the Data says "No movies found" or similar, apologize and suggest they check the spelling or try another search.
-2. If the Data contains a list of movies/shows, present them neatly (e.g., bullet points or a numbered list).
-3. If the intent was POLICY_FAQ, answer clearly based on the policy text.
-4. If the intent was BOOKING_HISTORY, summarize the user's bookings (Movie, Cinema, Date, Status).
-5. Do NOT hallucinate. If the context doesn't have the answer, say you don't know.
-6. Provide a helpful follow-up if appropriate.
-7. If the intent is generally conversational (Hi, Hello), be warm and ask how you can help with movies today.
-
-Response:
-`);
-
-const responderChain = RunnableSequence.from([
-    {
-        query: (input: any) => input.query,
-        intent: (input: any) => input.intent,
-        context: (input: any) => input.context
-    },
-    responsePrompt,
-    model,
-    new StringOutputParser()
-]);
-
-// Parse JSON safely
-const parseJSON = (str: string) => {
-    try {
-        // Remove markdown code blocks if any
-        const clean = str.replace(/```json/g, "").replace(/```/g, "").trim();
-        return JSON.parse(clean);
-    } catch (e) {
-        console.error("JSON Parse Error:", str);
-        // Default empty filter if parsing fails
-        return {};
-    }
+const TOOL_STATUS_LABELS: Record<string, string> = {
+  search_movies: "Searching movies...",
+  search_showtimes: "Checking showtimes and seat availability...",
+  search_cinemas: "Looking up cinemas...",
+  get_my_bookings: "Fetching your bookings...",
+  search_policies: "Checking booking policies...",
 };
 
-export async function processMessage(query: string, history: any[] = [], userId?: string) {
-    try {
-        console.log(`\n--- Processing Query: "${query}" --- UserID: ${userId}`);
+function getModel() {
+  const apiKey = process.env.GOOGLE_AI_KEY;
+  if (!apiKey) {
+    throw new Error("GOOGLE_AI_KEY is missing");
+  }
 
-        // 0. Context Refinement
-        let refinedQuery = query;
-        if (history.length > 0) {
-            const formattedHistory = history.map(m => `${m.role}: ${m.content}`).join("\n");
-            refinedQuery = await queryRefinerChain.invoke({
-                history: formattedHistory,
-                query: query
-            });
-            refinedQuery = refinedQuery.trim();
-            console.log(`Refined Query: "${refinedQuery}"`);
-        }
+  return new ChatGoogleGenerativeAI({
+    model: "gemini-2.0-flash",
+    maxOutputTokens: 700,
+    apiKey,
+    temperature: 0.3,
+  });
+}
 
-        // 1. Domain Check
-        const domain = await domainClassifierChain.invoke(refinedQuery);
-        console.log(`Domain: ${domain}`);
+function extractTextContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
 
-        if (domain.trim() === "OUT_OF_SCOPE") {
-            return "I'm designed to help with movies, cinemas, show timings, and booking policies. I can't help with questions outside this domain (like weather or general knowledge).";
-        }
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (part && typeof part === "object" && "text" in part) {
+        return String((part as { text?: unknown }).text ?? "");
+      }
+      return "";
+    })
+    .join("");
+}
 
-        // 2. Intent Detection
-        const intent = await intentClassifierChain.invoke(refinedQuery);
-        const safeIntent = intent.trim();
-        console.log(`Intent: ${safeIntent}`);
+function toLangChainMessages(
+  history: Array<{ role: string; content: string }>,
+  query: string
+): BaseMessage[] {
+  const messages: BaseMessage[] = [new SystemMessage(SYSTEM_PROMPT)];
 
-        // 3. Router & Execution
-        let context = "";
-
-        switch (safeIntent) {
-            case "MOVIE_INFO":
-                const movieFiltersRaw = await movieExtractorChain.invoke(refinedQuery);
-                const movieFilters: MovieFilters = parseJSON(movieFiltersRaw);
-                context = await findMovies(movieFilters);
-                break;
-
-            case "SHOW_TIMINGS":
-                // For now, treat show timings as a movie search to find the movie first
-                const showFiltersRaw = await movieExtractorChain.invoke(refinedQuery);
-                const showFilters = parseJSON(showFiltersRaw);
-                // Fallback: if no title extracted, use raw query
-                const movieName = showFilters.title || refinedQuery;
-                context = await findShows(movieName);
-                break;
-
-            case "CINEMA_SEARCH":
-                const cinemaFiltersRaw = await cinemaExtractorChain.invoke(refinedQuery);
-                const cinemaFilters: CinemaFilters = parseJSON(cinemaFiltersRaw);
-                context = await findCinemas(cinemaFilters);
-                break;
-
-            case "BOOKING_HISTORY":
-                if (!userId) {
-                    context = "USER_NOT_LOGGED_IN"; // Let the responder handle this gracefully
-                } else {
-                    const bookingFiltersRaw = await bookingExtractorChain.invoke(refinedQuery);
-                    const bookingFilters: BookingFilters = parseJSON(bookingFiltersRaw);
-                    context = await findBookings(userId, bookingFilters);
-                }
-                break;
-
-            case "POLICY_FAQ":
-                context = await searchKnowledgeBase(refinedQuery);
-                break;
-
-            case "GENERAL_QUERY":
-                context = "User is saying hello or asking for general help. Be polite and list what you can do (Find movies, cinemas, bookings, policies).";
-                break;
-
-            default:
-                context = "No specific data found for this intent.";
-        }
-
-        console.log(`Context Length: ${context.length} characters`);
-
-        // 5. Final Response
-        const response = await responderChain.invoke({
-            query: refinedQuery,
-            intent: safeIntent,
-            context: context
-        });
-
-        return response;
-
-    } catch (error: any) {
-        console.error("Error in processMessage:", error?.message || error);
-        return "I'm having trouble connecting to the server right now. Please try again later.";
+  for (const turn of history.slice(-12)) {
+    if (!turn?.content) continue;
+    if (turn.role === "user") {
+      messages.push(new HumanMessage(turn.content));
+    } else {
+      messages.push(new AIMessage(turn.content));
     }
+  }
+
+  messages.push(new HumanMessage(query));
+  return messages;
+}
+
+export async function* streamMessage(params: {
+  message: string;
+  history?: Array<{ role: string; content: string }>;
+  userId?: string;
+  sessionId?: string;
+}): AsyncGenerator<ChatStreamEvent> {
+  const start = performance.now();
+  const { message, history = [], userId, sessionId = "default" } = params;
+
+  try {
+    const persistedHistory = userId
+      ? await getConversationHistory(userId, sessionId)
+      : [];
+    const effectiveHistory =
+      persistedHistory.length > 0 ? persistedHistory : history;
+
+    const messages = toLangChainMessages(effectiveHistory, message);
+    const tools = createAgentTools(userId);
+    const toolMap = new Map(tools.map((t) => [t.name, t]));
+    const boundModel = getModel().bindTools(tools);
+
+    let finalAnswer = "";
+
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      const stream = await boundModel.stream(messages);
+      let aggregated: AIMessageChunk | undefined;
+      let roundText = "";
+
+      for await (const chunk of stream) {
+        aggregated = aggregated ? aggregated.concat(chunk) : chunk;
+        const hasToolChunk =
+          Boolean(chunk.tool_call_chunks?.length) ||
+          Boolean(chunk.tool_calls?.length);
+        const text = extractTextContent(chunk.content);
+
+        if (text && !hasToolChunk) {
+          roundText += text;
+          yield { type: "token", text };
+        }
+      }
+
+      const toolCalls = aggregated?.tool_calls ?? [];
+      if (toolCalls.length === 0) {
+        finalAnswer =
+          roundText || extractTextContent(aggregated?.content).trim();
+        break;
+      }
+
+      const firstTool = toolCalls[0]?.name ?? "";
+      yield {
+        type: "status",
+        text: TOOL_STATUS_LABELS[firstTool] ?? "Looking up details...",
+      };
+
+      messages.push(
+        aggregated ??
+          new AIMessage({
+            content: "",
+            tool_calls: toolCalls,
+          })
+      );
+
+      const toolResults = await Promise.all(
+        toolCalls.map(async (call) => {
+          const toolImpl = toolMap.get(call.name);
+          if (!toolImpl) {
+            return new ToolMessage({
+              content: `Unknown tool: ${call.name}`,
+              tool_call_id: call.id ?? call.name,
+              name: call.name,
+            });
+          }
+
+          try {
+            const output = await toolImpl.invoke(call.args);
+            return new ToolMessage({
+              content:
+                typeof output === "string" ? output : JSON.stringify(output),
+              tool_call_id: call.id ?? call.name,
+              name: call.name,
+            });
+          } catch (err) {
+            const errMsg =
+              err instanceof Error ? err.message : "Tool execution failed";
+            return new ToolMessage({
+              content: `Tool error: ${errMsg}`,
+              tool_call_id: call.id ?? call.name,
+              name: call.name,
+            });
+          }
+        })
+      );
+
+      messages.push(...toolResults);
+    }
+
+    if (!finalAnswer) {
+      finalAnswer =
+        "I couldn't complete that lookup right now. Please try rephrasing your question.";
+      yield { type: "token", text: finalAnswer };
+    }
+
+    if (userId) {
+      await appendConversationTurns(
+        userId,
+        [
+          { role: "user", content: message },
+          { role: "assistant", content: finalAnswer },
+        ],
+        sessionId
+      );
+    }
+
+    llmRequestDuration
+      .labels("success")
+      .observe((performance.now() - start) / 1000);
+    yield { type: "done", fullText: finalAnswer };
+  } catch (error) {
+    llmRequestDuration
+      .labels("error")
+      .observe((performance.now() - start) / 1000);
+    logger.error("Agent streamMessage failed", { userId, error });
+    yield {
+      type: "error",
+      message:
+        "I'm having trouble connecting to the assistant right now. Please try again later.",
+    };
+  }
+}
+
+export async function processMessage(
+  query: string,
+  history: Array<{ role: string; content: string }> = [],
+  userId?: string,
+  sessionId?: string
+): Promise<string> {
+  let fullText = "";
+  for await (const event of streamMessage({
+    message: query,
+    history,
+    userId,
+    sessionId,
+  })) {
+    if (event.type === "done") {
+      fullText = event.fullText;
+    } else if (event.type === "error") {
+      return event.message;
+    }
+  }
+  return fullText;
 }

@@ -80,14 +80,14 @@ You are a Query Translator. Convert the user's natural language query into a JSO
 
 Schema:
 {{
-    "status": "CONFIRMED" | "CANCELLED" | "PENDING" | null,
+    "status": "CONFIRMED" | "CANCELED" | "PENDING" | "EXPIRED" | null,
     "count": number | null // Limit results
 }}
 
 Examples:
 - "My confirmed tickets" -> {{ "status": "CONFIRMED" }}
 - "List my last 5 bookings" -> {{ "count": 5 }}
-- "Show my cancelled tickets" -> {{ "status": "CANCELLED" }}
+- "Show my cancelled tickets" -> {{ "status": "CANCELED" }}
 - "My bookings" -> {{ "status": "CONFIRMED" }}
 - "My current booking" -> {{ "status": "CONFIRMED" }}
 - "Show my tickets" -> {{ "status": "CONFIRMED" }}

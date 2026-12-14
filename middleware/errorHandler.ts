@@ -1,5 +1,7 @@
-import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
+import { httpRequestDuration } from "@/lib/metrics";
+import { logger } from "@/lib/observability/logger";
+import { extractTraceId, runWithTrace } from "@/lib/observability/tracing";
 
 type AsyncHandler<T = { id: string }> = (
   req: NextRequest,
@@ -9,25 +11,46 @@ type AsyncHandler<T = { id: string }> = (
 export const handleError = <T = { id: string }>(fn: AsyncHandler<T>) => {
   return async (
     request: NextRequest,
-    { params }: { params: Promise<T> }
+    context?: { params?: Promise<T> }
   ): Promise<NextResponse> => {
-    const resolvedParams = await params;
-    try {
-      return await fn(request, resolvedParams);
-    } catch (error) {
-      if (error instanceof Error) {
-        if (error.message === "User not found") {
-          return NextResponse.json({ error: error.message }, { status: 404 });
-        } else {
-          return NextResponse.json({ error: "unknown error" }, { status: 404 });
-        }
+    const resolvedParams = context?.params
+      ? await context.params
+      : ({} as T);
+    const traceId = extractTraceId(request.headers);
+    const route = request.nextUrl?.pathname ?? "unknown";
+    const start = performance.now();
+
+    return runWithTrace({ traceId, route }, async () => {
+      try {
+        const response = await fn(request, resolvedParams);
+        httpRequestDuration
+          .labels(request.method, route, String(response.status))
+          .observe((performance.now() - start) / 1000);
+        response.headers.set("x-request-id", traceId);
+        return response;
+      } catch (error) {
+        const status =
+          error instanceof Error && error.message === "User not found"
+            ? 404
+            : 500;
+
+        httpRequestDuration
+          .labels(request.method, route, String(status))
+          .observe((performance.now() - start) / 1000);
+
+        logger.error("Unhandled route error", {
+          method: request.method,
+          route,
+          status,
+          error,
+        });
+
+        const message =
+          error instanceof Error ? error.message : "Internal server error";
+        const res = NextResponse.json({ error: message, traceId }, { status });
+        res.headers.set("x-request-id", traceId);
+        return res;
       }
-      return NextResponse.json(
-        { error: "An unknown error occurred" },
-        { status: 500 }
-      );
-    } finally {
-      await prisma.$disconnect();
-    }
+    });
   };
 };

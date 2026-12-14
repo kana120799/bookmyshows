@@ -26,29 +26,13 @@ async function cleanupExpiredBookings() {
     for (const booking of expiredBookings) {
       try {
         await prisma.$transaction(async (tx) => {
-          // Unlock seats in Redis
-          await unlockSeats(booking.seatIds, booking.showId);
-
-          // Reset seat status to AVAILABLE
           await tx.showSeat.updateMany({
-            where: { id: { in: booking.seatIds } },
-            data: { status: "AVAILABLE" },
+            where: { id: { in: booking.seatIds }, status: "LOCKED" },
+            data: { status: "AVAILABLE", isReserved: false },
           });
-
-          // Delete the TempBooking if it still exists
-          const existingBooking = await tx.tempBooking.findUnique({
-            where: { id: booking.id },
-          });
-
-          if (existingBooking) {
-            await tx.tempBooking.delete({
-              where: { id: booking.id },
-            });
-            console.log(`Cleaned up expired booking: ${booking.id}`);
-          } else {
-            console.log(`Booking ${booking.id} already deleted, skipping...`);
-          }
+          await tx.tempBooking.deleteMany({ where: { id: booking.id } });
         });
+        await unlockSeats(booking.seatIds, booking.showId, booking.userId);
       } catch (error) {
         console.error(`Error cleaning up booking ${booking.id}:`, error);
       }

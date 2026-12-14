@@ -4,27 +4,26 @@ import { NextResponse } from "next/server";
 
 interface TempBooking {
   id: string;
+  userId: string;
   seatIds: string[];
   showId: string;
   expiresAt: Date;
 }
 
 async function cleanupExpiredBookings() {
-  console.log("Script running...");
   const expiredBookings: TempBooking[] = await prisma.tempBooking.findMany({
     where: { expiresAt: { lt: new Date() } },
   });
 
   for (const booking of expiredBookings) {
     await prisma.$transaction(async (tx) => {
-      await unlockSeats(booking.seatIds, booking.showId);
       await tx.showSeat.updateMany({
-        where: { id: { in: booking.seatIds } },
-        data: { status: "AVAILABLE" },
+        where: { id: { in: booking.seatIds }, status: "LOCKED" },
+        data: { status: "AVAILABLE", isReserved: false },
       });
-      await tx.tempBooking.delete({ where: { id: booking.id } });
+      await tx.tempBooking.deleteMany({ where: { id: booking.id } });
     });
-    console.log(`Cleaned up expired booking: ${booking.id}`);
+    await unlockSeats(booking.seatIds, booking.showId, booking.userId);
   }
 }
 
