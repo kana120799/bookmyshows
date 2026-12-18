@@ -9,6 +9,7 @@ import Loader from "./Loader";
 import { useDispatch } from "react-redux";
 import { setSelectedSeatsData } from "@/GlobalState/slices/selectedSeatSlice";
 import { toast } from "sonner";
+import { getErrorMessage } from "@/lib/utils";
 
 interface ShowSeat {
   id: string;
@@ -72,7 +73,7 @@ const SelectedSeatsPanel = ({
 
     const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.error || "Failed to create checkout session");
+      throw new Error(getErrorMessage(data, "Failed to create checkout session"));
     }
 
     if (data.url) {
@@ -100,7 +101,7 @@ const SelectedSeatsPanel = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.data?.bookingId) {
-        throw new Error(data?.error || "Seat hold expired or unavailable");
+        throw new Error(getErrorMessage(data, "Seat hold expired or unavailable"));
       }
 
       dispatch(

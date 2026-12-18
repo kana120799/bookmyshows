@@ -2,19 +2,36 @@ import Redis, { type RedisOptions } from "ioredis";
 
 const globalForRedis = globalThis as unknown as { redis?: Redis };
 
-const redisUrl = process.env.REDIS_URL || process.env.REDIS_HOST || "";
+const redisUrl = (process.env.REDIS_URL || process.env.REDIS_HOST || "").trim();
 const useUri =
   redisUrl.startsWith("redis://") || redisUrl.startsWith("rediss://");
 
+export function isRedisConfigured(): boolean {
+  return Boolean(
+    process.env.REDIS_URL?.trim() || process.env.REDIS_HOST?.trim()
+  );
+}
+
 function buildOptions(forBullMQ = false): RedisOptions {
   const isTest = process.env.NODE_ENV === "test";
+  const unconfiguredOnVercel = Boolean(process.env.VERCEL) && !isRedisConfigured();
+
   return {
+    connectTimeout: 2000,
     ...(forBullMQ
-      ? { maxRetriesPerRequest: null, enableReadyCheck: false }
-      : { maxRetriesPerRequest: 2, connectTimeout: 2000 }),
-    ...(isTest && !forBullMQ ? { lazyConnect: true } : {}),
+      ? {
+          maxRetriesPerRequest: null,
+          enableReadyCheck: false,
+          ...(unconfiguredOnVercel ? { lazyConnect: true } : {}),
+        }
+      : {
+          maxRetriesPerRequest: unconfiguredOnVercel ? 0 : 1,
+          commandTimeout: 2000,
+          ...(isTest || unconfiguredOnVercel ? { lazyConnect: true } : {}),
+        }),
     retryStrategy(times) {
-      if (isTest) return null;
+      if (isTest || unconfiguredOnVercel) return null;
+      if (!forBullMQ && times > 2) return null;
       return Math.min(times * 50, 2000);
     },
   };
@@ -43,4 +60,3 @@ const redis = globalForRedis.redis ?? createRedisConnection();
 if (process.env.NODE_ENV !== "production") globalForRedis.redis = redis;
 
 export default redis;
-

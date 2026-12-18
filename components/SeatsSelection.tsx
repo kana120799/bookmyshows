@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
+import { getErrorMessage } from "@/lib/utils";
 import Loader from "./Loader";
 
 interface ShowSeat {
@@ -149,7 +150,7 @@ const SeatsSelection = ({
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
-        const message = error.response?.data?.error;
+        const message = getErrorMessage(error.response?.data, "");
 
         if (status === 401) {
           toast.warning("Please sign in to continue booking.");
@@ -157,6 +158,12 @@ const SeatsSelection = ({
         }
         if (status === 429) {
           toast.error(message || "Too many attempts. Please wait a moment.");
+          return;
+        }
+        if (status && status >= 500) {
+          toast.error(
+            message || "Server timed out while locking seats. Please try again."
+          );
           return;
         }
         toast.error(

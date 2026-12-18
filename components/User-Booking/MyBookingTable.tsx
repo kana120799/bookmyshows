@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { CheckCircle, Printer, Ticket, X, XCircle } from "lucide-react";
 import axios from "axios";
 import { toast } from "sonner";
+import { getErrorMessage } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 
 interface Booking {
@@ -104,9 +105,9 @@ export function MyBookingTable({
     } catch (error) {
       console.error("Cancellation failed:", error);
       const errMsg = axios.isAxiosError(error)
-        ? error.response?.data?.error
-        : undefined;
-      toast.error(errMsg || "Failed to cancel booking");
+        ? getErrorMessage(error.response?.data, "Failed to cancel booking")
+        : "Failed to cancel booking";
+      toast.error(errMsg);
     } finally {
       setProcessingId(null);
     }
