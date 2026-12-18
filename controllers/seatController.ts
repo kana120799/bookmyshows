@@ -1,13 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { unlockSeats } from "@/utils/redisLock";
-import {
-  getCached,
-  invalidateCache,
-  setCached,
-  showSeatsCacheKey,
-} from "@/lib/redis/cache";
+import { invalidateCache, showSeatsCacheKey, getCached, setCached } from "@/lib/redis/cache";
 import { redisCacheCounter } from "@/lib/metrics";
+import { releasePendingBooking } from "@/lib/bookingFulfillment";
+
+const PENDING_PAYMENT_EXPIRY_MS = 35 * 60 * 1000;
 
 type Seat = {
   id: string;
@@ -148,6 +146,25 @@ export async function getShowSeats(id: string) {
     });
     if (orphanedRelease.count > 0) {
       await invalidateCache(cacheKey);
+    }
+
+    const stalePendingCutoff = new Date(Date.now() - PENDING_PAYMENT_EXPIRY_MS);
+    const stalePendingBookings = await prisma.booking.findMany({
+      where: {
+        showId: id,
+        status: "PENDING",
+        payment: {
+          is: {
+            status: "PENDING",
+            createdOn: { lt: stalePendingCutoff },
+          },
+        },
+      },
+      select: { id: true },
+    });
+
+    for (const stale of stalePendingBookings) {
+      await releasePendingBooking(stale.id, "EXPIRED", "FAILED");
     }
   } catch (error) {
     console.error("[LazyRelease] Error releasing seats:", error);

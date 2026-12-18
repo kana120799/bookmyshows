@@ -4,6 +4,9 @@ import { invalidateCache, showSeatsCacheKey } from "@/lib/redis/cache";
 import { logger } from "@/lib/observability/logger";
 import { relayPendingOutboxEvents } from "./outbox";
 import { getNotificationQueue, getSeatExpiryQueue } from "./queues";
+import { releasePendingBooking } from "@/lib/bookingFulfillment";
+
+const PENDING_PAYMENT_EXPIRY_MS = 35 * 60 * 1000;
 
 export async function recoverExpiredTempBookings(
   batchSize = 100
@@ -40,8 +43,39 @@ export async function recoverExpiredTempBookings(
     }
   }
 
+  const stalePendingCutoff = new Date(Date.now() - PENDING_PAYMENT_EXPIRY_MS);
+  const stalePendingBookings = await prisma.booking.findMany({
+    where: {
+      status: "PENDING",
+      payment: {
+        is: {
+          status: "PENDING",
+          createdOn: { lt: stalePendingCutoff },
+        },
+      },
+    },
+    take: batchSize,
+    select: { id: true },
+  });
+
+  for (const booking of stalePendingBookings) {
+    try {
+      const released = await releasePendingBooking(
+        booking.id,
+        "EXPIRED",
+        "FAILED"
+      );
+      if (released.released) recovered += 1;
+    } catch (error) {
+      logger.error("Failed to recover stale pending booking", {
+        bookingId: booking.id,
+        error,
+      });
+    }
+  }
+
   if (recovered > 0) {
-    logger.info("Recovered expired temp bookings", { count: recovered });
+    logger.info("Recovered expired bookings", { count: recovered });
   }
   return recovered;
 }

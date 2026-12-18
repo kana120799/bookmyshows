@@ -6,11 +6,30 @@ import { withIdempotency } from "@/lib/redis/idempotency";
 import { extractTraceId, runWithTrace } from "@/lib/observability/tracing";
 import { logger } from "@/lib/observability/logger";
 
-const getAppUrl = () => {
-  const url = process.env.NEXT_PUBLIC_APP_URL;
-  if (!url) return "http://localhost:3000";
-  if (url.startsWith("http")) return url;
-  return `http://${url}`;
+const getAppUrl = (request: NextRequest): string => {
+  const originHeader = request.headers.get("origin")?.trim();
+  if (originHeader && originHeader.startsWith("http")) {
+    return originHeader.replace(/\/+$/, "");
+  }
+
+  const forwardedHost = request.headers.get("x-forwarded-host")?.trim();
+  const forwardedProto =
+    request.headers.get("x-forwarded-proto")?.trim() || "https";
+  if (forwardedHost) {
+    return `${forwardedProto}://${forwardedHost}`.replace(/\/+$/, "");
+  }
+
+  const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (envUrl) {
+    const normalized = envUrl.startsWith("http") ? envUrl : `http://${envUrl}`;
+    return normalized.replace(/\/+$/, "");
+  }
+
+  if (request.nextUrl?.origin && request.nextUrl.origin !== "null") {
+    return request.nextUrl.origin.replace(/\/+$/, "");
+  }
+
+  return "http://localhost:3000";
 };
 
 export async function POST(request: NextRequest) {
@@ -77,7 +96,7 @@ export async function POST(request: NextRequest) {
             );
           }
 
-          const appUrl = getAppUrl();
+          const appUrl = getAppUrl(request);
 
           const session = await stripe.checkout.sessions.create({
             payment_method_types: ["card"],
