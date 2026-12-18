@@ -60,7 +60,7 @@ jobs:
         run: echo "$HOME/.npm-global/bin" >> $GITHUB_PATH
 
       - name: Pull Vercel Environment
-        run: vercel pull --yes --environment=${{ github.event_name == 'pull_request' && 'preview' || 'production' }} --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=${{ github.event_name == 'pull_request' && 'preview' || 'production' }} --token="${{ secrets.VERCEL_TOKEN }}"
 
       - name: Cache Prisma Client
         uses: actions/cache@v4
@@ -71,10 +71,27 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-prisma-
 
+      - name: Generate Prisma Client
+        if: steps.cache-prisma.outputs.cache-hit != 'true'
+        run: pnpm exec prisma generate
+
+      - name: Typecheck and Test
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm test
+
       - name: Test PostgreSQL Connection
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: pnpm exec prisma db pull --force
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            if [ -f .vercel/.env.preview.local ]; then
+              set -a; source .vercel/.env.preview.local; set +a
+            elif [ -f .vercel/.env.production.local ]; then
+              set -a; source .vercel/.env.production.local; set +a
+            fi
+          fi
+          echo "SELECT 1;" | pnpm exec prisma db execute --stdin --schema=prisma/schema.prisma
 
       - name: Install Redis CLI
         run: sudo apt-get update && sudo apt-get install -y redis-tools
@@ -217,7 +234,7 @@ jobs:
         run: echo "$HOME/.npm-global/bin" >> $GITHUB_PATH
 
       - name: Pull Vercel Environment
-        run: vercel pull --yes --environment=preview --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=preview --token="${{ secrets.VERCEL_TOKEN }}"
 
       - name: Cache Prisma Client
         uses: actions/cache@v4
@@ -230,13 +247,13 @@ jobs:
 
       - name: Generate Prisma Client
         if: steps.cache-prisma.outputs.cache-hit != 'true'
-        run: pnpm prisma generate
+        run: pnpm exec prisma generate
 
       - name: Build Project
-        run: vercel build --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --token="${{ secrets.VERCEL_TOKEN }}"
 
       - name: Deploy Preview to Vercel
-        run: vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --token="${{ secrets.VERCEL_TOKEN }}"
 
   deploy-production:
     needs: check-connections
@@ -279,7 +296,7 @@ jobs:
         run: echo "$HOME/.npm-global/bin" >> $GITHUB_PATH
 
       - name: Pull Vercel Environment
-        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production --token="${{ secrets.VERCEL_TOKEN }}"
 
       - name: Cache Prisma Client
         uses: actions/cache@v4
@@ -292,18 +309,23 @@ jobs:
 
       - name: Generate Prisma Client
         if: steps.cache-prisma.outputs.cache-hit != 'true'
-        run: pnpm prisma generate
+        run: pnpm exec prisma generate
 
-      - name: Run Prisma Migrations
+      - name: Run Prisma Migrations & Additive Schema
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: pnpm prisma migrate deploy
+        run: |
+          if [ -z "$DATABASE_URL" ] && [ -f .vercel/.env.production.local ]; then
+            set -a; source .vercel/.env.production.local; set +a
+          fi
+          pnpm exec prisma migrate deploy
+          pnpm exec tsx scripts/apply-additive-schema.ts
 
       - name: Build Project
-        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --prod --token="${{ secrets.VERCEL_TOKEN }}"
 
       - name: Deploy to Vercel Production
-        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --prod --token="${{ secrets.VERCEL_TOKEN }}"
 # name: CI/CD Pipeline
 
 # on:
