@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { useSession } from "next-auth/react";
+import { toast } from "sonner";
 import Loader from "./Loader";
 
 interface ShowSeat {
@@ -46,41 +47,48 @@ const SeatsSelection = ({
   const showId = searchParams.get("showId");
   const [seats, setSeats] = useState<ShowSeat[]>([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
   const [advisorCount, setAdvisorCount] = useState<number>(2);
   const [advisorTier, setAdvisorTier] = useState<string>("");
   const [advising, setAdvising] = useState<boolean>(false);
   const [advisorNote, setAdvisorNote] = useState<string | null>(null);
 
-  useEffect(() => {
+  const fetchSeats = useCallback(async () => {
     if (!showId) return;
-
-    const fetchSeats = async () => {
-      try {
-        const response = await fetch(`/api/admin/seats/${showId}`, {
-          cache: "no-store",
-        });
-        const responseData = await response.json();
-        setSeats(responseData.data ?? []);
-      } catch (error) {
-        console.error("Error fetching seats:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchSeats();
+    try {
+      const response = await fetch(`/api/admin/seats/${showId}`, {
+        cache: "no-store",
+      });
+      const responseData = await response.json();
+      setSeats(responseData.data ?? []);
+    } catch (error) {
+      console.error("Error fetching seats:", error);
+      toast.error("Failed to load seats. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   }, [showId]);
 
+  useEffect(() => {
+    fetchSeats();
+  }, [fetchSeats]);
+
+  const isSeatUnavailable = (seat: ShowSeat) =>
+    seat.isReserved || seat.status !== "AVAILABLE";
+
   const handleSeatClick = (seat: ShowSeat) => {
-    if (seat.status !== "AVAILABLE" || seat.isReserved) return;
+    if (isSeatUnavailable(seat)) {
+      toast.warning(`Seat ${seat.row}${seat.column} is already reserved.`);
+      return;
+    }
 
     setSelectedSeats((prev) => {
       if (prev.includes(seat.id)) {
         return prev.filter((seatId) => seatId !== seat.id);
       }
       if (prev.length >= 3) {
-        alert("You can only book a maximum of 3 tickets at a time.");
+        toast.warning("You can only book up to 3 seats at a time.");
         return prev;
       }
       return [...prev, seat.id];
@@ -91,8 +99,8 @@ const SeatsSelection = ({
     const base =
       "w-10 h-10 rounded-lg text-xs font-semibold transition-all duration-150 flex items-center justify-center";
 
-    if (seat.isReserved || seat.status !== "AVAILABLE") {
-      return `${base} bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed`;
+    if (isSeatUnavailable(seat)) {
+      return `${base} bg-slate-300 dark:bg-slate-800 text-slate-500 line-through opacity-60 cursor-not-allowed`;
     }
 
     if (selectedSeats.includes(seat.id)) {
@@ -117,30 +125,51 @@ const SeatsSelection = ({
   }, {} as Record<string, ShowSeat[]>);
 
   async function lockSeats(bookingData: BookingData[]) {
+    if (!session?.user?.id) {
+      toast.warning("Please sign in to lock and book seats.");
+      return;
+    }
+
     const total = bookingData.reduce((sum, seat) => sum + (seat?.price || 0), 0);
     const finalAmount = total * 1.15;
-    if (finalAmount <= 0) return;
+    if (finalAmount <= 0 || submitting) return;
 
+    setSubmitting(true);
     try {
       const lockResponse = await axios.post(
         `/api/booking?selectedSeatIds=${bookingData
           .map((seat) => seat.id)
           .join(",")}&total=${finalAmount}&showId=${showId}&userId=${
-          session?.user?.id
+          session.user.id
         }`
       );
+      setBookingData(bookingData);
       setTempBookId(lockResponse.data.tempBookingId);
-      setLoading(false);
       setLockSeat(true);
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 429) {
-        alert(error.response.data.error);
+      if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
+        const message = error.response?.data?.error;
+
+        if (status === 401) {
+          toast.warning("Please sign in to continue booking.");
+          return;
+        }
+        if (status === 429) {
+          toast.error(message || "Too many attempts. Please wait a moment.");
+          return;
+        }
+        toast.error(
+          message || "Selected seats are no longer available. Refreshing..."
+        );
       } else {
-        alert("Some seats are already reserved or unavailable");
+        toast.error("Could not reserve selected seats. Refreshing...");
       }
-      router.push(
-        selectedCity ? `/customer/home/${selectedCity.toLowerCase()}` : "/"
-      );
+
+      setSelectedSeats([]);
+      await fetchSeats();
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -176,7 +205,9 @@ const SeatsSelection = ({
     return <Loader />;
   }
 
-  const selectedSeatObjects = seats.filter((s) => selectedSeats.includes(s.id));
+  const selectedSeatObjects = seats.filter(
+    (s) => selectedSeats.includes(s.id) && !isSeatUnavailable(s)
+  );
   const selectedTotal = selectedSeatObjects.reduce((sum, s) => sum + s.price, 0);
 
   return (
@@ -263,9 +294,13 @@ const SeatsSelection = ({
                         key={seat.id}
                         type="button"
                         onClick={() => handleSeatClick(seat)}
-                        disabled={seat.isReserved || seat.status !== "AVAILABLE"}
+                        disabled={isSeatUnavailable(seat) || submitting}
                         className={getSeatStyles(seat)}
-                        title={`Row ${seat.row} Seat ${seat.column} — Rs. ${seat.price} (${seat.type})`}
+                        title={
+                          isSeatUnavailable(seat)
+                            ? `Seat ${seat.column} — Reserved / Unavailable`
+                            : `Row ${seat.row} Seat ${seat.column} — Rs. ${seat.price} (${seat.type})`
+                        }
                       >
                         {seat.column}
                       </button>
@@ -307,6 +342,7 @@ const SeatsSelection = ({
 
           <button
             type="button"
+            disabled={submitting}
             onClick={() => {
               const bookingData = selectedSeatObjects.map((seat) => ({
                 column: seat.column,
@@ -315,14 +351,15 @@ const SeatsSelection = ({
                 price: seat.price,
                 id: seat.id,
               }));
-              setBookingData(bookingData);
-              setLoading(true);
-              lockSeats(bookingData);
+              void lockSeats(bookingData);
             }}
-            className="bg-[#F84464] hover:bg-[#e13454] text-white font-semibold text-sm px-6 py-3 rounded-xl transition-colors"
+            className="bg-[#F84464] hover:bg-[#e13454] disabled:bg-slate-400 text-white font-semibold text-sm px-6 py-3 rounded-xl transition-colors"
           >
-            Proceed to Booking ({selectedSeatObjects.length}{" "}
-            {selectedSeatObjects.length === 1 ? "Seat" : "Seats"})
+            {submitting
+              ? "Locking seats..."
+              : `Proceed to Booking (${selectedSeatObjects.length} ${
+                  selectedSeatObjects.length === 1 ? "Seat" : "Seats"
+                })`}
           </button>
         </div>
       )}

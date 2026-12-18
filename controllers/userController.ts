@@ -20,7 +20,16 @@ export async function getUserBookings(userId: string) {
     include: {
       show: {
         include: {
-          cinemaHall: true,
+          movie: {
+            select: { title: true, language: true, Poster: true },
+          },
+          cinemaHall: {
+            include: {
+              cinema: {
+                include: { address: true },
+              },
+            },
+          },
         },
       },
       seats: {
@@ -29,11 +38,10 @@ export async function getUserBookings(userId: string) {
         },
       },
       payment: true,
+      ticket: true,
     },
+    orderBy: { id: "desc" },
   });
-  if (!bookings) {
-    throw new Error("Failed to fetch bookings");
-  }
   return NextResponse.json({ data: bookings }, { status: 200 });
 }
 

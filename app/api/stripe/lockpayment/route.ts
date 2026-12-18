@@ -3,7 +3,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { unlockSeats, verifySeatLocks } from "@/utils/redisLock";
+import {
+  unlockSeats,
+  verifySeatLocks,
+  verifySeatLocksWithStatus,
+} from "@/utils/redisLock";
 import { calculateBookingTotal } from "@/lib/bookingFulfillment";
 import { cancelSeatExpiry } from "@/lib/queues/queues";
 import { invalidateCache, showSeatsCacheKey } from "@/lib/redis/cache";
@@ -95,18 +99,35 @@ export async function POST(req: NextRequest) {
             );
           }
 
-          const ownsLocks = await verifySeatLocks(
-            tempBooking.seatIds,
-            tempBooking.showId,
-            currentUserId
-          );
-          if (!ownsLocks) {
+          const lockCheck =
+            typeof verifySeatLocksWithStatus === "function"
+              ? await verifySeatLocksWithStatus(
+                  tempBooking.seatIds,
+                  tempBooking.showId,
+                  currentUserId
+                )
+              : (await verifySeatLocks(
+                  tempBooking.seatIds,
+                  tempBooking.showId,
+                  currentUserId
+                ))
+                ? "OWNED"
+                : "CONFLICT";
+
+          if (lockCheck === "CONFLICT") {
             return NextResponse.json(
               {
                 success: false,
                 error: "Seat lock expired or owned by another session",
               },
               { status: 409 }
+            );
+          }
+
+          if (lockCheck === "UNAVAILABLE") {
+            logger.warn(
+              "Redis unavailable during lockpayment, verifying ownership via TempBooking + Postgres",
+              { tempBookingId: tempBooking.id }
             );
           }
 

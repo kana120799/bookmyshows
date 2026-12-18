@@ -31,12 +31,14 @@ export default function Navbar() {
     pathname === "/" || /^\/customer\/home\/[^/]+$/.test(pathname);
   const { data: session, status } = useSession();
   const { selectedCity } = useSelector((state: RootState) => state.city);
+  const reduxSearch = useSelector((state: RootState) => state.search);
 
   const [toggleCredential, setToggleCredential] = useState(true);
   const [isLoginVisible, setIsLoginVisible] = useState(false);
   const [movieSearch, setMovieSearchLocal] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const loginRef = useRef<HTMLDivElement>(null);
+  const prevReduxSearchRef = useRef(reduxSearch);
   const debouncedSearch = useDebounce(movieSearch, 400);
 
   const cityLabel = selectedCity
@@ -50,6 +52,13 @@ export default function Navbar() {
   useEffect(() => {
     dispatch(setMovieSearch(debouncedSearch));
   }, [debouncedSearch, dispatch]);
+
+  useEffect(() => {
+    if (prevReduxSearchRef.current !== "" && reduxSearch === "") {
+      setMovieSearchLocal("");
+    }
+    prevReduxSearchRef.current = reduxSearch;
+  }, [reduxSearch]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {

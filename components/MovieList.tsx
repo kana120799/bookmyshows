@@ -238,16 +238,16 @@ function MovieList() {
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-1">
             No movies found
           </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-4">
-            Try clearing your filters or searching with different keywords.
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-5">
+            Try clearing your search or filters to go back to all movies.
           </p>
           {isFiltersActive && (
             <button
               type="button"
               onClick={resetFilters}
-              className="px-4 py-2 text-sm font-medium text-[#F84464] hover:underline"
+              className="px-5 py-2.5 rounded-full bg-[#F84464] hover:bg-[#e13454] text-white text-sm font-medium transition-colors"
             >
-              Clear all filters
+              Back to All Movies
             </button>
           )}
         </div>

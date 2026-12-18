@@ -34,8 +34,10 @@ jest.mock("@/utils/redisClient", () => ({
 
 jest.mock("@/utils/redisLock", () => ({
   lockSeats: jest.fn(),
+  lockSeatsWithStatus: jest.fn(),
   unlockSeats: jest.fn(),
   verifySeatLocks: jest.fn(),
+  verifySeatLocksWithStatus: jest.fn(),
 }));
 
 jest.mock("@/lib/redis/rateLimit", () => ({
@@ -55,7 +57,7 @@ jest.mock("@/lib/queues/queues", () => ({
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import redis from "@/utils/redisClient";
-import { lockSeats } from "@/utils/redisLock";
+import { lockSeats, lockSeatsWithStatus } from "@/utils/redisLock";
 import { checkBookingRateLimit } from "@/lib/redis/rateLimit";
 import { enqueueSeatExpiry } from "@/lib/queues/queues";
 import { POST as bookingPost } from "@/app/api/booking/route";
@@ -99,6 +101,7 @@ describe("Booking API & Idempotency", () => {
       { id: "s1", price: 100 },
       { id: "s2", price: 200 },
     ]);
+    (lockSeatsWithStatus as jest.Mock).mockResolvedValue("ACQUIRED");
     (lockSeats as jest.Mock).mockResolvedValue(true);
 
     const txMock = {
@@ -139,6 +142,7 @@ describe("Booking API & Idempotency", () => {
     (prisma.showSeat.findMany as jest.Mock).mockResolvedValue([
       { id: "s1", price: 150 },
     ]);
+    (lockSeatsWithStatus as jest.Mock).mockResolvedValue("CONFLICT");
     (lockSeats as jest.Mock).mockResolvedValue(false);
 
     const req = new NextRequest(
@@ -149,6 +153,58 @@ describe("Booking API & Idempotency", () => {
 
     expect(res.status).toBe(409);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Postgres atomic row lock when Redis is unavailable", async () => {
+    (auth as jest.Mock).mockResolvedValue({ user: { id: "user-1" } });
+    (prisma.showSeat.findMany as jest.Mock).mockResolvedValue([
+      { id: "s1", price: 150 },
+    ]);
+    (lockSeatsWithStatus as jest.Mock).mockResolvedValue("UNAVAILABLE");
+
+    const txMock = {
+      showSeat: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      tempBooking: {
+        create: jest.fn().mockResolvedValue({ id: "tb-pg-fallback" }),
+      },
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation((cb) => cb(txMock));
+
+    const req = new NextRequest(
+      "http://localhost/api/booking?selectedSeatIds=s1&showId=show-1",
+      { method: "POST" }
+    );
+    const res = await bookingPost(req);
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.tempBookingId).toBe("tb-pg-fallback");
+  });
+
+  it("returns 409 when Postgres detects a concurrent seat race during fallback", async () => {
+    (auth as jest.Mock).mockResolvedValue({ user: { id: "user-1" } });
+    (prisma.showSeat.findMany as jest.Mock).mockResolvedValue([
+      { id: "s1", price: 150 },
+      { id: "s2", price: 150 },
+    ]);
+    (lockSeatsWithStatus as jest.Mock).mockResolvedValue("UNAVAILABLE");
+
+    const txMock = {
+      showSeat: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation((cb) => cb(txMock));
+
+    const req = new NextRequest(
+      "http://localhost/api/booking?selectedSeatIds=s1,s2&showId=show-1",
+      { method: "POST" }
+    );
+    const res = await bookingPost(req);
+
+    expect(res.status).toBe(409);
   });
 
   it("replays cached response on duplicate Idempotency-Key", async () => {

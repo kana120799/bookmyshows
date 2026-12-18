@@ -28,9 +28,8 @@ export default function Page() {
     "mumbai"
   ).toLowerCase();
 
-  const [showId, setShowId] = useState<string>(
-    () => searchParams.get("showId") ?? ""
-  );
+  const urlShowId = searchParams.get("showId") ?? "";
+  const [showId, setShowId] = useState<string>(urlShowId);
   const [lockSeat, setLockSeat] = useState<boolean>(false);
   const [showPayment, setShowPayment] = useState<boolean>(false);
   const [tempBookId, setTempBookId] = useState<string>("");
@@ -39,12 +38,18 @@ export default function Page() {
   >([]);
 
   const view = searchParams.get("view");
+  const effectiveShowId = urlShowId || showId;
 
   useEffect(() => {
     if (!view || !VALID_VIEWS.has(view)) {
       router.replace(`/customer/${activeCity}/movie/${id}`);
+      return;
     }
-  }, [view, activeCity, id, router]);
+
+    if (view === "seats" && !effectiveShowId) {
+      router.replace(`/customer/buyticket/${activeCity}/${id}?view=slot`);
+    }
+  }, [view, effectiveShowId, activeCity, id, router]);
 
   useEffect(() => {
     if (showId && view === "slot" && status === "authenticated") {
@@ -62,7 +67,7 @@ export default function Page() {
   return (
     <>
       {view === "slot" && <MemoizedCinemasByCity setShowId={setShowId} />}
-      {view === "seats" && !lockSeat && (
+      {view === "seats" && effectiveShowId && !lockSeat && (
         <MemoizedSeatsSelection
           selectedCity={activeCity}
           id={id}
@@ -71,16 +76,17 @@ export default function Page() {
           setTempBookId={setTempBookId}
         />
       )}
-      {view === "seats" && session && lockSeat && !showPayment && (
+      {view === "seats" && effectiveShowId && session && lockSeat && !showPayment && (
         <MemoizedSelectedSeatsPanel
           seats={bookingData}
           setShowPayment={setShowPayment}
+          onBackToSeats={() => setLockSeat(false)}
           selectedSeats={selectedSeats}
           tempBookId={tempBookId}
           user={session.user}
           selectedCity={activeCity}
           id={id}
-          showId={showId}
+          showId={effectiveShowId}
         />
       )}
     </>

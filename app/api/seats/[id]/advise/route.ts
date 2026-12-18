@@ -11,7 +11,11 @@ const adviseSchema = z.object({
 });
 
 export const POST = handleError(
-  async (req: NextRequest, { id }: { id: string }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> }
+  ) => {
+    const { id } = await params;
     let raw: unknown;
     try {
       raw = await req.json();

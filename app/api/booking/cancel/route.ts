@@ -43,10 +43,16 @@ export const POST = handleError(async (req: NextRequest) => {
         );
     }
 
-    // Check if already canceled
     if (booking.status === "CANCELED") {
         return NextResponse.json(
             { error: "Booking is already canceled" },
+            { status: 400 }
+        );
+    }
+
+    if (booking.status !== "CONFIRMED") {
+        return NextResponse.json(
+            { error: "Only confirmed bookings can be canceled" },
             { status: 400 }
         );
     }

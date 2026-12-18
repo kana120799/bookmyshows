@@ -1,5 +1,8 @@
 import redis from "./redisClient";
 
+export type SeatLockResult = "ACQUIRED" | "CONFLICT" | "UNAVAILABLE";
+export type SeatLockVerifyResult = "OWNED" | "CONFLICT" | "UNAVAILABLE";
+
 const lockSeatsScript = `
   for i, key in ipairs(KEYS) do
     if redis.call('EXISTS', key) == 1 then
@@ -27,13 +30,13 @@ export function seatLockKey(showId: string, seatId: string): string {
   return `lock:${showId}:seat:${seatId}`;
 }
 
-export async function lockSeats(
+export async function lockSeatsWithStatus(
   seatIds: string[],
   showId: string,
   userId: string,
   ttl: number
-): Promise<boolean> {
-  if (seatIds.length === 0) return false;
+): Promise<SeatLockResult> {
+  if (seatIds.length === 0) return "CONFLICT";
   const keys = seatIds.map((seatId) => seatLockKey(showId, seatId));
 
   try {
@@ -44,10 +47,36 @@ export async function lockSeats(
       userId,
       ttl
     );
-    return result === 1;
+    return result === 1 ? "ACQUIRED" : "CONFLICT";
   } catch (error) {
-    console.error("Error locking seats:", error);
-    return false;
+    console.error("Redis seat lock unavailable:", error);
+    return "UNAVAILABLE";
+  }
+}
+
+export async function lockSeats(
+  seatIds: string[],
+  showId: string,
+  userId: string,
+  ttl: number
+): Promise<boolean> {
+  return (await lockSeatsWithStatus(seatIds, showId, userId, ttl)) === "ACQUIRED";
+}
+
+export async function verifySeatLocksWithStatus(
+  seatIds: string[],
+  showId: string,
+  userId: string
+): Promise<SeatLockVerifyResult> {
+  if (seatIds.length === 0) return "CONFLICT";
+  const keys = seatIds.map((seatId) => seatLockKey(showId, seatId));
+
+  try {
+    const owners = await redis.mget(...keys);
+    return owners.every((owner) => owner === userId) ? "OWNED" : "CONFLICT";
+  } catch (error) {
+    console.error("Redis seat lock verify unavailable:", error);
+    return "UNAVAILABLE";
   }
 }
 
@@ -56,16 +85,9 @@ export async function verifySeatLocks(
   showId: string,
   userId: string
 ): Promise<boolean> {
-  if (seatIds.length === 0) return false;
-  const keys = seatIds.map((seatId) => seatLockKey(showId, seatId));
-
-  try {
-    const owners = await redis.mget(...keys);
-    return owners.every((owner) => owner === userId);
-  } catch (error) {
-    console.error("Error verifying seat locks:", error);
-    return false;
-  }
+  return (
+    (await verifySeatLocksWithStatus(seatIds, showId, userId)) === "OWNED"
+  );
 }
 
 export async function unlockSeats(
@@ -86,4 +108,3 @@ export async function unlockSeats(
     console.error("Error unlocking seats:", error);
   }
 }
-

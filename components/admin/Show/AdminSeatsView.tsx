@@ -1,12 +1,14 @@
 "use client";
+
 import { useEffect, useState } from "react";
-import axios from "axios";
 import { useParams } from "next/navigation";
+import axios from "axios";
+import Loader from "@/components/Loader";
 
 interface ShowSeat {
   id: string;
   isReserved: boolean;
-  status: "AVAILABLE" | "RESERVED";
+  status: "AVAILABLE" | "RESERVED" | "LOCKED";
   price: number;
   showId: string;
   row: string;
@@ -14,40 +16,37 @@ interface ShowSeat {
   type: "REGULAR" | "PREMIUM" | "VIP";
 }
 
-const AdminSeatsView = () => {
+export default function AdminSeatsView() {
   const { id: showId } = useParams<{ id: string }>();
   const [seats, setSeats] = useState<ShowSeat[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchSeats = async () => {
-    try {
-      const response = await axios.get(`/api/admin/seats/${showId}`);
-      setSeats(response.data.data);
-      setLoading(false);
-    } catch (error) {
-      console.error("Error fetching seats:", error);
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchSeats();
-  }, []);
+    const fetchSeats = async () => {
+      try {
+        const response = await axios.get(`/api/admin/seats/${showId}`);
+        setSeats(response.data.data || []);
+      } catch (error) {
+        console.error("Error fetching seats:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    if (showId) fetchSeats();
+  }, [showId]);
 
   const getSeatStyles = (seat: ShowSeat) => {
-    const baseStyles =
-      "w-12 h-12 rounded-lg font-semibold text-white transition-all duration-200  ";
-
-    if (seat.isReserved || seat.status !== "AVAILABLE")
-      return `${baseStyles} bg-gray-500 cursor-not-allowed opacity-70 `;
-
-    const typeStyles = {
-      VIP: "bg-gradient-to-br from-red-500 to-red-700 ",
-      PREMIUM: "bg-gradient-to-br from-purple-500 to-purple-700 ",
-      REGULAR: "bg-gradient-to-br from-blue-500 to-blue-700 ",
+    const base =
+      "w-9 h-9 rounded-md text-xs font-semibold text-white transition-colors";
+    if (seat.isReserved || seat.status !== "AVAILABLE") {
+      return `${base} bg-slate-300 text-slate-500 cursor-not-allowed`;
+    }
+    const tierStyles: Record<ShowSeat["type"], string> = {
+      VIP: "bg-[#F84464]",
+      PREMIUM: "bg-indigo-600",
+      REGULAR: "bg-emerald-600",
     };
-
-    return `${baseStyles} ${typeStyles[seat.type]} `;
+    return `${base} ${tierStyles[seat.type]}`;
   };
 
   const seatsByRow = seats.reduce((acc, seat) => {
@@ -56,44 +55,35 @@ const AdminSeatsView = () => {
     return acc;
   }, {} as Record<string, ShowSeat[]>);
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-screen ">
-        <div className="w-12 h-12 border-4 border-t-blue-500 border-gray-300 rounded-full animate-spin" />
-      </div>
-    );
-  }
+  if (loading) return <Loader />;
 
   return (
-    <div className="min-h-screen text-white py-12 px-4 bg-gray-100">
-      <div className="max-w-6xl mx-auto mt-10">
-        {/* Screen */}
-        <div className="w-full mb-20 relative">
-          <div className="h-12 bg-gray-600 rounded-t-xl shadow-lg  " />
-          <div className="absolute inset-x-0  text-center text-gray-800 mt-2 font-medium">
-            SCREEN
-          </div>
+    <div className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6">
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-8">
+        <div className="text-center space-y-2">
+          <div className="mx-auto h-2.5 w-3/4 rounded-full bg-slate-300" />
+          <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+            Screen This Way
+          </p>
         </div>
 
-        {/* Seat Grid */}
-        <div className="grid gap-6 justify-center">
-          {Object.entries(seatsByRow)?.map(([row, rowSeats]) => (
-            <div
-              key={row}
-              className="flex items-center gap-4 group transition-all duration-300 "
-            >
-              <span className="w-10 h-10 flex items-center justify-center bg-gray-800 rounded-full font-bold group-hover:bg-gray-700 transition-colors">
+        <div className="space-y-3 overflow-x-auto pb-2">
+          {Object.entries(seatsByRow).map(([row, rowSeats]) => (
+            <div key={row} className="flex items-center justify-center gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-bold text-slate-700">
                 {row}
               </span>
-              <div className="flex gap-3">
+              <div className="flex gap-2">
                 {rowSeats
-                  .sort((a, b) => a.column.localeCompare(b.column))
-                  ?.map((seat) => (
+                  .slice()
+                  .sort((a, b) => Number(a.column) - Number(b.column))
+                  .map((seat) => (
                     <button
                       key={seat.id}
+                      type="button"
                       disabled={seat.isReserved || seat.status !== "AVAILABLE"}
                       className={getSeatStyles(seat)}
-                      title={`Row ${seat.row} Seat ${seat.column} - $${seat.price} (${seat.type})`}
+                      title={`Row ${seat.row} Seat ${seat.column} — ₹${seat.price} (${seat.type})`}
                     >
                       {seat.column}
                     </button>
@@ -103,23 +93,20 @@ const AdminSeatsView = () => {
           ))}
         </div>
 
-        {/* Legend */}
-        <div className="mt-12 flex flex-wrap justify-center gap-6 bg-gray-200 p-4 rounded-xl shadow-lg">
+        <div className="flex flex-wrap justify-center gap-6 border-t border-slate-100 pt-4 text-xs text-slate-600">
           {[
-            { color: "bg-red-600", label: "VIP" },
-            { color: "bg-purple-600", label: "Premium" },
-            { color: "bg-blue-600", label: "Regular" },
-            { color: "bg-gray-500", label: "Reserved" },
-          ]?.map(({ color, label }) => (
+            { color: "bg-[#F84464]", label: "VIP" },
+            { color: "bg-indigo-600", label: "Premium" },
+            { color: "bg-emerald-600", label: "Regular" },
+            { color: "bg-slate-300", label: "Reserved / Locked" },
+          ].map(({ color, label }) => (
             <div key={label} className="flex items-center gap-2">
-              <div className={`w-5 h-5 ${color} rounded-full`} />
-              <span className="text-gray-900">{label}</span>
+              <span className={`h-3.5 w-3.5 rounded ${color}`} />
+              <span>{label}</span>
             </div>
           ))}
         </div>
       </div>
     </div>
   );
-};
-
-export default AdminSeatsView;
+}

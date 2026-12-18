@@ -1,20 +1,19 @@
 "use client";
-import React from "react";
-import MovieAdminList from "./MovieAdminList";
+
+import MovieAdminList from "@/components/admin/Movie/MovieAdminList";
 
 export default function MovieLayout() {
   return (
-    <>
-      <div className="bg-white shadow-md p-4 flex justify-between items-center top-0 left-0 right-0 z-10">
-        <h1 className="text-xl font-semibold text-gray-800">Movie List</h1>
-        <button
-          className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition duration-200"
-          // onClick={() => redirect("/admin/movie/create")}
-        >
-          Add New
-        </button>
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          Movies Catalog
+        </h1>
+        <p className="text-sm text-slate-500">
+          Browse movies indexed in the database for scheduling and AI recommendations.
+        </p>
       </div>
       <MovieAdminList />
-    </>
+    </div>
   );
 }

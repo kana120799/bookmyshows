@@ -3,12 +3,12 @@
 import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { InfoIcon } from "lucide-react";
+import { ArrowLeft, InfoIcon } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import Loader from "./Loader";
 import { useDispatch } from "react-redux";
 import { setSelectedSeatsData } from "@/GlobalState/slices/selectedSeatSlice";
-import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 interface ShowSeat {
   id: string;
@@ -25,6 +25,7 @@ interface SelectedSeatsPanelProps {
   id: string;
   showId: string;
   setShowPayment: (value: boolean) => void;
+  onBackToSeats: () => void;
   user: {
     name: string;
     id: string;
@@ -37,12 +38,10 @@ const SelectedSeatsPanel = ({
   selectedSeats,
   seats,
   tempBookId,
-  selectedCity,
-  id,
   setShowPayment,
+  onBackToSeats,
   user,
 }: SelectedSeatsPanelProps) => {
-  const router = useRouter();
   const dispatch = useDispatch();
   const [isLoad, setIsLoad] = useState<boolean>(false);
 
@@ -65,25 +64,19 @@ const SelectedSeatsPanel = ({
     tempBookingId: string,
     bookingId: string
   ) {
-    try {
-      const response = await fetch("/api/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tempBookingId, bookingId }),
-      });
+    const response = await fetch("/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tempBookingId, bookingId }),
+    });
 
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to create checkout session");
-      }
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || "Failed to create checkout session");
+    }
 
-      if (data.url) {
-        window.location.href = data.url;
-      }
-    } catch (error) {
-      console.error("Checkout error:", error);
-      alert(error instanceof Error ? error.message : "Something went wrong");
-      setIsLoad(false);
+    if (data.url) {
+      window.location.href = data.url;
     }
   }
 
@@ -107,7 +100,7 @@ const SelectedSeatsPanel = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.data?.bookingId) {
-        throw new Error(data?.error || "Failed to reserve booking");
+        throw new Error(data?.error || "Seat hold expired or unavailable");
       }
 
       dispatch(
@@ -128,19 +121,33 @@ const SelectedSeatsPanel = ({
       await createCheckoutSession(tempBookId, data.data.bookingId);
     } catch (err) {
       console.error("Payment error:", err);
-      alert(err instanceof Error ? err.message : "Payment Issue");
-      router.push("/");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not proceed to checkout. Returning to seat selection."
+      );
+      setIsLoad(false);
+      onBackToSeats();
     }
   }
 
   if (isLoad) return <Loader />;
   if (selectedSeats.length <= 0) {
-    router.push(`/customer/${(selectedCity || "all").toLowerCase()}/movie/${id}`);
+    onBackToSeats();
     return null;
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 py-12">
+    <div className="max-w-md mx-auto px-4 py-10 space-y-4">
+      <button
+        type="button"
+        onClick={onBackToSeats}
+        className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Change Seats
+      </button>
+
       <Card className="rounded-2xl overflow-hidden shadow-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <CardContent className="p-0">
           <div className="p-6 space-y-4">

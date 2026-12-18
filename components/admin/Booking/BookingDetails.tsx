@@ -1,7 +1,9 @@
 "use client";
-import React, { useEffect, useState } from "react";
-import { useRouter, useParams } from "next/navigation";
+
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import axios from "axios";
+import { ArrowLeft } from "lucide-react";
 import Loader from "@/components/Loader";
 
 interface BookingDetailsItem {
@@ -18,14 +20,19 @@ interface BookingDetailsItem {
   seats: {
     showSeat: { row: string; column: string; price: number; type: string };
   }[];
-  payment: { amount: number; mode: string; createdOn: string; status: string };
+  payment?: {
+    amount: number;
+    mode: string;
+    createdOn: string;
+    status: string;
+  } | null;
 }
 
 export default function BookingDetails() {
   const router = useRouter();
   const { id } = useParams();
   const [booking, setBooking] = useState<BookingDetailsItem | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchBooking = async () => {
@@ -42,205 +49,188 @@ export default function BookingDetails() {
   }, [id]);
 
   if (loading) return <Loader />;
-  if (!booking)
-    return <div className="text-center py-12">Booking not found</div>;
+
+  if (!booking) {
+    return (
+      <div className="p-8 text-center text-sm text-slate-500">
+        Booking not found.
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gray-50 text-xl">
-      <header className="bg-white shadow-md p-6 sticky top-0 z-10">
-        <div className=" mx-auto flex justify-between items-center">
-          <h1 className="text-2xl font-bold text-gray-800">Booking Details</h1>
-          <button
-            className="text-gray-600 hover:text-gray-800 flex items-center gap-2"
-            onClick={() => router.push("/admin/booking")}
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Booking Details
+          </h1>
+          <p className="font-mono text-xs text-slate-500">{booking.id}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => router.push("/admin/booking")}
+          className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back to Bookings</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Booking Summary
+            </h2>
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                booking.status === "CONFIRMED"
+                  ? "bg-emerald-50 text-emerald-700"
+                  : booking.status === "CANCELED"
+                  ? "bg-rose-50 text-rose-700"
+                  : "bg-slate-100 text-slate-700"
+              }`}
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M15 19l-7-7 7-7"
-              />
-            </svg>
-            Back to Bookings
-          </button>
+              {booking.status}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <p className="text-xs text-slate-500">Movie</p>
+              <p className="font-medium text-slate-900">
+                {booking.show.movie.title}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Cinema Hall</p>
+              <p className="font-medium text-slate-900">
+                {booking.show.cinemaHall.name}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Show Time</p>
+              <p className="font-medium text-slate-900">
+                {new Date(booking.show.startTime).toLocaleString("en-IN", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Show ID</p>
+              <p className="truncate font-mono text-xs text-slate-700">
+                {booking.showId}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+          <h2 className="border-b border-slate-100 pb-3 text-sm font-semibold text-slate-900">
+            Customer Information
+          </h2>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <p className="text-xs text-slate-500">Name</p>
+              <p className="font-medium text-slate-900">{booking.user.name}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Email</p>
+              <p className="break-all font-medium text-slate-900">
+                {booking.user.email}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Phone</p>
+              <p className="font-medium text-slate-900">
+                {booking.user.phone || "—"}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">User ID</p>
+              <p className="truncate font-mono text-xs text-slate-700">
+                {booking.userId}
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <h2 className="border-b border-slate-100 pb-3 text-sm font-semibold text-slate-900">
+          Reserved Seats ({booking.seats.length})
+        </h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {booking.seats.map((seat, index) => (
+            <div
+              key={index}
+              className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+            >
+              <p className="font-semibold text-slate-900">
+                Row {seat.showSeat.row} • Seat {seat.showSeat.column}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {seat.showSeat.type} • ₹{seat.showSeat.price}
+              </p>
+            </div>
+          ))}
         </div>
-      </header>
+      </section>
 
-      <main className=" mx-auto py-6 px-4 sm:px-6 lg:px-8">
-        <div className="bg-white rounded-xl shadow-sm p-6 space-y-6">
-          {/* Booking Info */}
-          <section>
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">
-              Booking Information
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <p className="text-lg text-gray-600">Booking ID</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.id}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Status</p>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                    booking.status === "CONFIRMED"
-                      ? "bg-green-100 text-green-800"
-                      : "bg-gray-100 text-gray-800"
-                  }`}
-                >
-                  {booking.status}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* User Info */}
-          <section>
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">
-              User Information
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <p className="text-lg text-gray-600">Name</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.user.name}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Email</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.user.email}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Phone</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.user.phone || "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">User ID</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.userId}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Show Info */}
-          <section>
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">
-              Show Information
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <p className="text-lg text-gray-600">Movie</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.show.movie.title}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Cinema Hall</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.show.cinemaHall.name}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Show Time</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {new Date(booking.show.startTime).toLocaleString("en-US", {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Show ID</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.showId}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Seats Info */}
-          <section>
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">
-              Seat Information
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              {booking.seats.map((seat, index) => (
-                <div key={index} className="bg-gray-50 p-4 rounded-lg">
-                  <p className="text-lg text-gray-600">Seat</p>
-                  <p className="text-lg font-medium text-gray-900">
-                    {seat.showSeat.row}
-                    {seat.showSeat.column} ({seat.showSeat.type})
-                  </p>
-                  <p className="text-lg text-gray-600 mt-1">Price</p>
-                  <p className="text-lg font-medium text-gray-900">
-                    ₹{seat.showSeat.price}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Payment Info */}
-          <section>
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">
-              Payment Information
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <p className="text-lg text-gray-600">Amount</p>
-                <p className="text-lg font-medium text-gray-900">
-                  ₹{booking.payment.amount}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Mode</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {booking.payment.mode}
-                </p>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Status</p>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                    booking.payment.status === "COMPLETED"
-                      ? "bg-green-100 text-green-800"
-                      : "bg-gray-100 text-gray-800"
-                  }`}
-                >
-                  {booking.payment.status}
-                </span>
-              </div>
-              <div>
-                <p className="text-lg text-gray-600">Created On</p>
-                <p className="text-lg font-medium text-gray-900">
-                  {new Date(booking.payment.createdOn).toLocaleString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </p>
-              </div>
-            </div>
-          </section>
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Payment Details
+          </h2>
+          {booking.payment && (
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                booking.payment.status === "COMPLETED"
+                  ? "bg-emerald-50 text-emerald-700"
+                  : booking.payment.status === "REFUNDED"
+                  ? "bg-amber-50 text-amber-700"
+                  : "bg-slate-100 text-slate-700"
+              }`}
+            >
+              {booking.payment.status}
+            </span>
+          )}
         </div>
-      </main>
+        {booking.payment ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 text-sm">
+            <div>
+              <p className="text-xs text-slate-500">Amount</p>
+              <p className="text-base font-bold text-slate-900">
+                ₹{booking.payment.amount}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Payment Mode</p>
+              <p className="font-medium text-slate-900">
+                {booking.payment.mode}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Processed On</p>
+              <p className="font-medium text-slate-900">
+                {new Date(booking.payment.createdOn).toLocaleString("en-IN", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">No payment record found.</p>
+        )}
+      </section>
     </div>
   );
 }

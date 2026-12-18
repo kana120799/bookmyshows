@@ -2,7 +2,11 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { lockSeats, unlockSeats } from "@/utils/redisLock";
+import {
+  lockSeats,
+  lockSeatsWithStatus,
+  unlockSeats,
+} from "@/utils/redisLock";
 import { calculateBookingTotal } from "@/lib/bookingFulfillment";
 import { checkBookingRateLimit } from "@/lib/redis/rateLimit";
 import { invalidateCache, showSeatsCacheKey } from "@/lib/redis/cache";
@@ -60,8 +64,14 @@ export async function lockBooking({
 
     const serverTotal = calculateBookingTotal(seats);
 
-    redisLocked = await lockSeats(seatIds, showId, userId, LOCK_TTL_SECONDS);
-    if (!redisLocked) {
+    const lockStatus =
+      typeof lockSeatsWithStatus === "function"
+        ? await lockSeatsWithStatus(seatIds, showId, userId, LOCK_TTL_SECONDS)
+        : (await lockSeats(seatIds, showId, userId, LOCK_TTL_SECONDS))
+          ? "ACQUIRED"
+          : "CONFLICT";
+
+    if (lockStatus === "CONFLICT") {
       redisSeatLockCounter.inc({ outcome: "conflict" });
       return NextResponse.json(
         { error: "Some seats are already locked by another user" },
@@ -69,7 +79,17 @@ export async function lockBooking({
       );
     }
 
-    redisSeatLockCounter.inc({ outcome: "acquired" });
+    if (lockStatus === "ACQUIRED") {
+      redisLocked = true;
+      redisSeatLockCounter.inc({ outcome: "acquired" });
+    } else {
+      // Redis unavailable: rely on Postgres atomic conditional update below.
+      redisSeatLockCounter.inc({ outcome: "error" });
+      logger.warn("Redis unavailable during lockBooking, falling back to Postgres atomic lock", {
+        showId,
+        seatCount: seatIds.length,
+      });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const updateResult = await tx.showSeat.updateMany({
@@ -132,9 +152,13 @@ export async function lockBooking({
       redisSeatLockCounter.inc({ outcome: "error" });
     }
 
+    const isConflict =
+      error instanceof Error &&
+      error.message.toLowerCase().includes("race condition");
+
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Booking failed" },
-      { status: 500 }
+      { status: isConflict ? 409 : 500 }
     );
   }
 }

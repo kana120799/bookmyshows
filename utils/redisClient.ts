@@ -9,7 +9,9 @@ const useUri =
 function buildOptions(forBullMQ = false): RedisOptions {
   const isTest = process.env.NODE_ENV === "test";
   return {
-    ...(forBullMQ ? { maxRetriesPerRequest: null, enableReadyCheck: false } : {}),
+    ...(forBullMQ
+      ? { maxRetriesPerRequest: null, enableReadyCheck: false }
+      : { maxRetriesPerRequest: 2, connectTimeout: 2000 }),
     ...(isTest && !forBullMQ ? { lazyConnect: true } : {}),
     retryStrategy(times) {
       if (isTest) return null;

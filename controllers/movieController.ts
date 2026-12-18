@@ -45,10 +45,11 @@ export async function getMovieById(movieId: string): Promise<NextResponse> {
   const data = await prisma.movie.findFirst({
     where: { id: movieId },
   });
-  const payload = { data };
-  if (data) {
-    await setCached(cacheKey, payload, 600);
+  if (!data) {
+    return NextResponse.json({ error: "Movie not found" }, { status: 404 });
   }
+  const payload = { data };
+  await setCached(cacheKey, payload, 600);
   return NextResponse.json(payload, { status: 200 });
 }
 

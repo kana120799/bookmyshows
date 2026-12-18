@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { stripe } from "@/lib/stripe";
-import { unlockSeats, verifySeatLocks } from "@/utils/redisLock";
+import {
+  unlockSeats,
+  verifySeatLocksWithStatus,
+} from "@/utils/redisLock";
 import { calculateBookingTotal, fulfillBookingPayment } from "@/lib/bookingFulfillment";
 import { cancelSeatExpiry } from "@/lib/queues/queues";
 import { invalidateCache, showSeatsCacheKey } from "@/lib/redis/cache";
@@ -53,12 +56,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Booking expired" }, { status: 410 });
     }
 
-    const ownsLocks = await verifySeatLocks(
+    const lockCheck = await verifySeatLocksWithStatus(
       tempBooking.seatIds,
       tempBooking.showId,
       currentUserId
     );
-    if (!ownsLocks) {
+    if (lockCheck === "CONFLICT") {
       return NextResponse.json(
         { error: "Seats no longer reserved by you" },
         { status: 409 }

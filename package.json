@@ -12,7 +12,8 @@
     "test": "jest",
     "cleanup": "tsx scripts/cleanup.ts",
     "worker": "dotenv -e .env -- tsx workers/index.ts",
-    "eval:ai": "dotenv -e .env -- tsx scripts/eval-agent.ts"
+    "eval:ai": "dotenv -e .env -- tsx scripts/eval-agent.ts",
+    "seed:demo": "dotenv -e .env -- tsx scripts/seed-test-data.ts"
   },
   "dependencies": {
     "@auth/core": "^0.34.2",

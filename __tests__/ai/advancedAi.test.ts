@@ -3,6 +3,14 @@
  */
 import { NextRequest } from "next/server";
 
+jest.mock("@langchain/google-genai", () => ({
+  GoogleGenerativeAIEmbeddings: jest.fn().mockImplementation(() => ({
+    embedQuery: jest.fn().mockRejectedValue(new Error("Offline test mode")),
+    embedDocuments: jest.fn().mockRejectedValue(new Error("Offline test mode")),
+  })),
+  ChatGoogleGenerativeAI: jest.fn(),
+}));
+
 jest.mock("@/auth", () => ({
   auth: jest.fn(),
 }));
@@ -128,7 +136,9 @@ describe("Phase 5: Advanced AI, Hybrid Search, Seat Advisor & Security", () => {
 
   it("validates GET /api/movie/search query parameters", async () => {
     const emptyReq = new NextRequest("http://localhost/api/movie/search?q=");
-    const emptyRes = await searchGet(emptyReq);
+    const emptyRes = await searchGet(emptyReq, {
+      params: Promise.resolve({} as never),
+    });
     expect(emptyRes.status).toBe(400);
   });
 

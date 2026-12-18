@@ -3,26 +3,30 @@ import { httpRequestDuration } from "@/lib/metrics";
 import { logger } from "@/lib/observability/logger";
 import { extractTraceId, runWithTrace } from "@/lib/observability/tracing";
 
-type AsyncHandler<T = { id: string }> = (
+type RouteContext<T = never> = {
+  params: Promise<T>;
+};
+
+type AsyncHandler<T = never> = (
   req: NextRequest,
-  params: T
+  context: RouteContext<T>
 ) => Promise<NextResponse>;
 
-export const handleError = <T = { id: string }>(fn: AsyncHandler<T>) => {
+export const handleError = <T = never>(fn: AsyncHandler<T>) => {
   return async (
     request: NextRequest,
-    context?: { params?: Promise<T> }
+    context: RouteContext<T>
   ): Promise<NextResponse> => {
-    const resolvedParams = context?.params
-      ? await context.params
-      : ({} as T);
+    const routeContext: RouteContext<T> = {
+      params: context?.params ?? Promise.resolve({} as T),
+    };
     const traceId = extractTraceId(request.headers);
     const route = request.nextUrl?.pathname ?? "unknown";
     const start = performance.now();
 
     return runWithTrace({ traceId, route }, async () => {
       try {
-        const response = await fn(request, resolvedParams);
+        const response = await fn(request, routeContext);
         httpRequestDuration
           .labels(request.method, route, String(response.status))
           .observe((performance.now() - start) / 1000);

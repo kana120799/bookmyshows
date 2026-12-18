@@ -130,6 +130,25 @@ export async function getShowSeats(id: string) {
       );
       await invalidateCache(cacheKey);
     }
+
+    // Release any orphaned LOCKED seats that have no active TempBooking.
+    const activeTempBookings = await prisma.tempBooking.findMany({
+      where: { showId: id, expiresAt: { gte: now } },
+      select: { seatIds: true },
+    });
+    const activeLockedIds = activeTempBookings.flatMap((b) => b.seatIds);
+
+    const orphanedRelease = await prisma.showSeat.updateMany({
+      where: {
+        showId: id,
+        status: "LOCKED",
+        ...(activeLockedIds.length > 0 ? { id: { notIn: activeLockedIds } } : {}),
+      },
+      data: { status: "AVAILABLE", isReserved: false },
+    });
+    if (orphanedRelease.count > 0) {
+      await invalidateCache(cacheKey);
+    }
   } catch (error) {
     console.error("[LazyRelease] Error releasing seats:", error);
   }
